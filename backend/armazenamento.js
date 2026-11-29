@@ -15,6 +15,12 @@ const path = require('path');
 
 const MAX_ARQUIVO_BYTES = 5 * 1024 * 1024;
 const DIAS_RETENCAO = Number(process.env.DIAS_RETENCAO) || 7;
+// No PostgreSQL, gravar cada leitura (a cada 3 s) deixa o banco acordado 24 h e estoura
+// o plano grátis do Neon (100 CU-horas/mês). Por padrão as leituras ficam só na memória
+// (o gráfico usa as últimas 500); contas, eventos e nomes continuam no banco.
+// SALVAR_LEITURAS=1 grava todas (só vale a pena em banco pago).
+const SALVAR_LEITURAS = process.env.SALVAR_LEITURAS === '1';
+const LIMPEZA_MS = 6 * 60 * 60 * 1000;
 
 class ErroDuplicado extends Error {}
 
@@ -201,7 +207,7 @@ class ArmazenamentoPostgres {
     this.tipo = 'postgres';
     this.pool = pool;
     this.log = log;
-    this.estado = { gravando: true, erro: null, tipo: 'postgres' };
+    this.estado = { gravando: true, erro: null, tipo: 'postgres', leituras_no_banco: SALVAR_LEITURAS };
     this.limpeza = null;
   }
 
@@ -224,7 +230,7 @@ class ArmazenamentoPostgres {
   async iniciar() {
     for (const comando of ESQUEMA.split(';').map((s) => s.trim()).filter(Boolean)) await this.pool.query(comando);
     await this.limpar();
-    this.limpeza = setInterval(() => this.limpar().catch(() => {}), 60 * 60 * 1000);
+    this.limpeza = setInterval(() => this.limpar().catch(() => {}), LIMPEZA_MS);
     this.limpeza.unref?.();
   }
 
@@ -280,6 +286,7 @@ class ArmazenamentoPostgres {
   }
 
   salvarLeitura(l) {
+    if (!SALVAR_LEITURAS) return;
     this.gravar('leitura',
       'INSERT INTO leituras (recebido_em, device_id, simulado, fumaca, gas_natural, gas_glp, rssi, rede) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
       [l.recebido_em, l.device_id, l.simulado, l.fumaca, l.gas_natural, l.gas_glp, l.rssi ?? null, l.rede ?? null]);

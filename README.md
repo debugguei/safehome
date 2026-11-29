@@ -154,6 +154,7 @@ A **sirene local toca mesmo sem Wi-Fi e sem servidor** — o alarme não depende
 | `AUTH_OBRIGATORIO` | `1` | `0` desliga o login nas rotas do app (só para testes) |
 | `SESSAO_DIAS` | `30` | Validade do login no aparelho |
 | `DIAS_RETENCAO` | `7` | Leituras mais antigas que isso são apagadas do banco |
+| `SALVAR_LEITURAS` | `0` | `1` grava cada leitura no PostgreSQL. Desligado por padrão: com leitura a cada 3 s o banco nunca dorme e estoura o plano grátis do Neon. Contas, eventos e nomes sempre vão pro banco |
 | `HOST` | (todas) | Endereço de escuta. A Discloud pede `0.0.0.0` |
 | `DEVICE_TOKEN` | (vazio) | Se definido, o ESP32 precisa enviar o cabeçalho `X-Device-Token` com este valor. Sem ele, o POST é aceito de qualquer um na rede |
 

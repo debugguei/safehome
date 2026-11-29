@@ -14,6 +14,10 @@ const { ErroDuplicado } = require('./armazenamento');
 const SESSAO_MS = (Number(process.env.SESSAO_DIAS) || 30) * 86400000;
 const SCRYPT = { N: 16384, r: 8, p: 1, tamanho: 64 };
 const MAX_FALHAS = 10;
+// O app consulta o servidor a cada 3 s. Sem cache, cada consulta iria ao banco conferir o login
+// e o Neon nunca dormiria. Guardamos sessões e o total de contas na memória por alguns minutos.
+const CACHE_SESSAO_MS = 5 * 60 * 1000;
+const CACHE_CONTAGEM_MS = 10 * 60 * 1000;
 const JANELA_FALHAS_MS = 15 * 60 * 1000;
 
 class ErroConta extends Error {
@@ -57,13 +61,26 @@ class Contas {
     this.store = store;
     this.convite = convite;
     this.falhas = new Map(); // ip -> { n, desde }
+    this.cacheSessoes = new Map(); // hash do token -> { usuario, expira, ate }
+    this.cacheContagem = null;     // { n, ate }
     // Hash "falso" para gastar o mesmo tempo quando o e-mail não existe.
     this.hashFalso = hashSenha(crypto.randomBytes(12).toString('hex'));
   }
 
+  async totalUsuarios() {
+    if (this.cacheContagem && this.cacheContagem.ate > Date.now()) return this.cacheContagem.n;
+    const n = await this.store.contarUsuarios();
+    this.cacheContagem = { n, ate: Date.now() + CACHE_CONTAGEM_MS };
+    return n;
+  }
+
   async modoCadastro() {
     if (this.convite) return 'convite';
-    return (await this.store.contarUsuarios()) === 0 ? 'aberto' : 'fechado';
+    return (await this.totalUsuarios()) === 0 ? 'aberto' : 'fechado';
+  }
+
+  esquecerSessoes(filtro) {
+    for (const [k, v] of this.cacheSessoes) if (filtro(k, v)) this.cacheSessoes.delete(k);
   }
 
   async novaSessao(usuario) {
@@ -91,7 +108,12 @@ class Contas {
     }
 
     let usuario;
-    try { usuario = await this.store.criarUsuario({ nome, email, senhaHash: await hashSenha(dados.senha) }); }
+    // Cadastro aberto confere de novo no banco (sem cache) para não deixar passar duas "primeiras contas".
+    if (modo === 'aberto' && (await this.store.contarUsuarios()) > 0) {
+      this.cacheContagem = null;
+      throw new ErroConta(403, 'CADASTRO_FECHADO', 'O cadastro está fechado. Peça um código de convite para quem administra o SafeHome.');
+    }
+    try { usuario = await this.store.criarUsuario({ nome, email, senhaHash: await hashSenha(dados.senha) }); this.cacheContagem = null; }
     catch (err) {
       if (err instanceof ErroDuplicado) throw new ErroConta(409, 'EMAIL_EM_USO', 'Já existe uma conta com esse e-mail.');
       throw err;
@@ -136,15 +158,23 @@ class Contas {
   async autenticar(req) {
     const token = this.tokenDe(req);
     if (!token || token.length > 200) return null;
-    const s = await this.store.sessao(hashToken(token));
-    if (!s) return null;
-    if (s.expira_em.getTime() < Date.now()) { await this.store.apagarSessao(hashToken(token)); return null; }
-    return this.store.usuarioPorId(s.usuario_id);
+    const h = hashToken(token);
+    const agora = Date.now();
+    const c = this.cacheSessoes.get(h);
+    if (c && c.ate > agora && c.expira > agora) return c.usuario;
+    const s = await this.store.sessao(h);
+    if (!s) { this.cacheSessoes.delete(h); return null; }
+    if (s.expira_em.getTime() < agora) { this.cacheSessoes.delete(h); await this.store.apagarSessao(h); return null; }
+    const usuario = await this.store.usuarioPorId(s.usuario_id);
+    if (!usuario) return null;
+    if (this.cacheSessoes.size > 1000) this.cacheSessoes.clear();
+    this.cacheSessoes.set(h, { usuario, expira: s.expira_em.getTime(), ate: agora + CACHE_SESSAO_MS });
+    return usuario;
   }
 
   async sair(req) {
     const token = this.tokenDe(req);
-    if (token) await this.store.apagarSessao(hashToken(token));
+    if (token) { this.cacheSessoes.delete(hashToken(token)); await this.store.apagarSessao(hashToken(token)); }
   }
 
   async trocarSenha(usuario, dados) {
@@ -155,6 +185,7 @@ class Contas {
     validarSenha(dados.nova);
     await this.store.atualizarSenha(usuario.id, await hashSenha(dados.nova));
     await this.store.apagarSessoesDoUsuario(usuario.id);
+    this.esquecerSessoes((_, v) => v.usuario.id === usuario.id);
     return this.novaSessao(usuario);
   }
 }
