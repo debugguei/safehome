@@ -1,122 +1,155 @@
-import { Component, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import {
-  IonBadge, IonButton, IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonNote,
-  IonRefresher, IonRefresherContent, IonTitle, IonToolbar, RefresherCustomEvent, ToastController,
-} from '@ionic/angular/standalone';
-import { Estado, infoEstado } from '../models/safehome.models';
+import { Component, computed, inject, signal } from '@angular/core';
+import { IonContent, IonRefresher, IonRefresherContent, RefresherCustomEvent, ToastController } from '@ionic/angular/standalone';
+import { Estado, SENSORES, infoEstado, piorSensor, tempoRelativo } from '../models/safehome.models';
 import { SafeHomeService } from '../services/safehome.service';
+import { TopoComponent } from '../shared/topo.component';
+
+interface Alerta { id: string; estado: Estado; titulo: string; local: string; desde: string; texto: string; icone: string; }
 
 @Component({
   selector: 'app-alertas',
   standalone: true,
-  imports: [
-    IonBadge, IonButton, IonContent, IonHeader, IonIcon, IonItem, IonLabel, IonList, IonNote,
-    IonRefresher, IonRefresherContent, IonTitle, IonToolbar, DatePipe,
-  ],
+  imports: [IonContent, IonRefresher, IonRefresherContent, TopoComponent],
   template: `
-    <ion-header class="ion-no-border">
-      <ion-toolbar><ion-title>Alertas</ion-title></ion-toolbar>
-    </ion-header>
-
     <ion-content>
-      <ion-header collapse="condense">
-        <ion-toolbar><ion-title size="large" class="sh-grande">Alertas</ion-title></ion-toolbar>
-      </ion-header>
+      <ion-refresher slot="fixed" (ionRefresh)="atualizar($event)"><ion-refresher-content></ion-refresher-content></ion-refresher>
+      <div class="sh-pagina">
+        <app-topo></app-topo>
+        <h1 class="t-hl">Alertas</h1>
 
-      <ion-refresher slot="fixed" (ionRefresh)="atualizar($event)">
-        <ion-refresher-content></ion-refresher-content>
-      </ion-refresher>
-
-      <div class="sh-card destaque" [class]="'d-' + info(estadoAtual()).cor">
-        <div class="d-top">
-          <ion-icon [name]="info(estadoAtual()).icone"></ion-icon>
-          <h2>{{ info(estadoAtual()).rotulo }}</h2>
-        </div>
-        @switch (estadoAtual()) {
-          @case ('CRITICO') {
-            <p>Um ou mais sensores estão acima do limite de segurança.</p>
-            <ul>
-              <li>Afaste-se do local com segurança.</li>
-              <li>Não acione interruptores, chamas ou aparelhos elétricos.</li>
-              <li>Em caso de emergência, acione os bombeiros.</li>
-            </ul>
-            <ion-button expand="block" color="light" href="tel:193">Ligar para os bombeiros (193)</ion-button>
-          }
-          @case ('ATENCAO') { <p>Uma leitura está próxima do limite configurado. Verifique o ambiente.</p> }
-          @case ('SEM_CONEXAO') { <p>O app não recebe dados do dispositivo. O alarme local do ESP32 continua funcionando.</p> }
-          @default { <p>Ambiente normal. Nenhum alerta ativo no momento.</p> }
-        }
-      </div>
-
-      <div class="acao-teste">
-        <ion-button expand="block" fill="outline" [disabled]="testando()" (click)="testar()">
-          @if (testando()) { Testando alarme… } @else { Testar alarme }
-        </ion-button>
-        <p class="ajuda-teste">Dispara um alerta de teste no dispositivo selecionado, por alguns segundos.</p>
-      </div>
-
-      <p class="sh-secao">Ocorrências recentes</p>
-      @if (ocorrencias().length) {
-        <ion-list class="sh-lista">
-          @for (e of ocorrencias(); track e.sequencia) {
-            <ion-item lines="full">
-              <div class="pino" slot="start" [style.background]="'var(--ion-color-' + info(e.para).cor + ')'">
-                <ion-icon [name]="info(e.para).icone"></ion-icon>
+        <!-- Alertas ativos -->
+        <section class="sh-coluna" aria-label="Alertas ativos">
+          @for (a of alertas(); track a.id) {
+            <article [class]="'sh-card tom est-' + a.estado">
+              <div class="sh-entre topo-alerta">
+                <div class="sh-linha-flex g12">
+                  <div class="sh-icone-caixa forte"><span class="ms fill">{{ a.icone }}</span></div>
+                  <div>
+                    <h2 class="t-title">{{ a.titulo }}</h2>
+                    <p class="t-body opaco">{{ a.local }}</p>
+                  </div>
+                </div>
+                @if (a.desde) { <span class="desde t-mono num">{{ a.desde }}</span> }
               </div>
-              <ion-label>
-                <h2>{{ info(e.para).rotulo }}</h2>
-                <p>{{ e.em | date: 'dd/MM/yyyy HH:mm:ss' }}</p>
-              </ion-label>
-            </ion-item>
+              <p class="t-body">{{ a.texto }}</p>
+            </article>
+          } @empty {
+            <article class="sh-card calmo">
+              <div class="circulo"><span class="ms fill">notifications_paused</span></div>
+              <h2 class="t-title">Nenhum alerta ativo</h2>
+              <p class="t-body var">
+                @if (safehome.erro()) { Sem contato com o servidor agora. O alarme local do ESP32 continua funcionando. }
+                @else { Todos os ambientes estão dentro do limite seguro neste momento. }
+              </p>
+            </article>
           }
-        </ion-list>
-      } @else {
-        <p class="vazio"><ion-note>Nenhuma ocorrência registrada.</ion-note></p>
-      }
+        </section>
+
+        <!-- Teste da sirene -->
+        <section class="sh-card" aria-label="Teste de sirene">
+          <div class="sh-coluna-sm">
+            <h2 class="t-title">Sirene do dispositivo</h2>
+            <p class="t-body var">
+              Dispara o alarme sonoro por {{ segundosTeste }} segundos para verificar o funcionamento.
+              @if (alvo(); as n) { <br>Sensor: <b>{{ n }}</b> }
+            </p>
+          </div>
+          <button type="button" class="sh-btn grande" [disabled]="restante() > 0 || enviando() || !alvo()" (click)="testar()">
+            <span class="ms">campaign</span>
+            <span class="num">{{ restante() > 0 ? 'Testando (' + restante() + ' s)' : enviando() ? 'Enviando…' : 'Testar alarme' }}</span>
+          </button>
+          @if (restante() > 0) {
+            <div class="tocando est-CRITICO">
+              <span class="t-label">Sirene tocando</span>
+              <span class="t-hm num">{{ restante() }} s</span>
+            </div>
+          }
+        </section>
+
+        <!-- Níveis -->
+        <section class="sh-coluna" aria-label="Explicação dos níveis">
+          <h2 class="t-title">Níveis de monitoramento</h2>
+          <div class="sh-card niveis">
+            @for (n of niveis; track n; let ultimo = $last) {
+              <div class="sh-linha-flex g12" [class]="'sh-linha-flex g12 est-' + n">
+                <span class="sh-ponto grande"></span>
+                <div class="sh-coluna-sm">
+                  <span class="t-title">{{ info(n).curto }}</span>
+                  <p class="t-body var">{{ info(n).descricao }}</p>
+                </div>
+              </div>
+              @if (!ultimo) { <div class="sh-divisor"></div> }
+            }
+          </div>
+        </section>
+      </div>
     </ion-content>
   `,
   styles: [`
-    .destaque { padding: 20px; border: none; color: #fff; }
-    .destaque .d-top { display: flex; align-items: center; gap: 10px; }
-    .destaque .d-top ion-icon { font-size: 28px; }
-    .destaque h2 { font-size: 1.2rem; font-weight: 800; margin: 0; }
-    .destaque p { margin: 10px 0 0; opacity: 0.95; }
-    .destaque ul { padding-left: 20px; margin: 10px 0 16px; opacity: 0.95; }
-    .destaque ul li { margin: 3px 0; }
-    .d-success { background: linear-gradient(135deg, var(--ion-color-success), var(--ion-color-success-shade)); }
-    .d-warning { background: linear-gradient(135deg, var(--ion-color-warning), var(--ion-color-warning-shade)); color: #1a1200; }
-    .d-danger  { background: linear-gradient(135deg, var(--ion-color-danger), var(--ion-color-danger-shade)); }
-    .d-medium  { background: linear-gradient(135deg, #6b7384, #4b515e); }
-    .pino { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
-    .pino ion-icon { font-size: 20px; color: #fff; }
-    .vazio { text-align: center; padding: 16px; }
-    .acao-teste { padding: 12px 16px 0; }
-    .ajuda-teste { font-size: 0.8rem; color: var(--sh-muted); padding: 6px 8px 0; text-align: center; }
+    .g12 { gap: 12px; }
+    .topo-alerta { align-items: flex-start; }
+    .opaco { opacity: 0.9; }
+    .desde { padding: 4px 12px; border-radius: 999px; background: color-mix(in srgb, var(--sh-card) 80%, transparent); flex-shrink: 0; }
+    .calmo { align-items: center; text-align: center; padding: 28px 24px; gap: 8px; }
+    .calmo .circulo { width: 64px; height: 64px; border-radius: 50%; background: var(--sh-normal-c); color: var(--sh-normal);
+      display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
+    .calmo .circulo .ms { font-size: 32px; }
+    .tocando { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: var(--sh-r);
+      background: var(--e-c); color: var(--e-on-c); }
+    .niveis { gap: 16px; }
+    .sh-ponto.grande { width: 12px; height: 12px; }
   `],
 })
 export class AlertasPage {
-  private readonly safehome = inject(SafeHomeService);
+  readonly safehome = inject(SafeHomeService);
   private readonly toast = inject(ToastController);
-  readonly testando = signal(false);
-  readonly estadoAtual = () => this.safehome.status()?.overall_state ?? 'SEM_CONEXAO';
-  readonly ocorrencias = () => this.safehome.eventos().filter((e) => e.para !== 'NORMAL').slice(0, 20);
+  readonly enviando = signal(false);
+  readonly niveis: Estado[] = ['NORMAL', 'ATENCAO', 'CRITICO'];
+  readonly segundosTeste = 12;
+  readonly alvo = computed(() => this.safehome.dispositivoAtual()?.nome ?? null);
+  readonly restante = computed(() => Math.max(0, Math.ceil((this.safehome.testeAte() - this.safehome.agora()) / 1000)));
+
+  readonly alertas = computed<Alerta[]>(() => {
+    const agora = this.safehome.agora();
+    const eventos = this.safehome.eventos();
+    return this.safehome.dispositivos()
+      .filter((d) => d.teste || d.overall_state === 'ATENCAO' || d.overall_state === 'CRITICO')
+      .sort((a, b) => (b.overall_state === 'CRITICO' ? 1 : 0) - (a.overall_state === 'CRITICO' ? 1 : 0))
+      .map((d) => {
+        const estado: Estado = d.teste ? 'CRITICO' : d.overall_state;
+        const inicio = eventos.find((e) => (e.device_id ?? d.device_id) === d.device_id && e.para === d.overall_state);
+        const desde = inicio ? tempoRelativo(inicio.em, agora) : '';
+        if (d.teste) {
+          return { id: d.device_id, estado, titulo: 'Teste de alarme', local: d.nome, desde, icone: 'campaign',
+            texto: 'A sirene está tocando para teste. Nenhum gás foi detectado.' };
+        }
+        const p = piorSensor(d.sensores);
+        const sensor = p ? SENSORES[p.nome].nome : '';
+        const pct = p ? Math.round(p.pct * 100) : 0;
+        const leitura = p ? `Leitura em ${p.s.adc_raw} / ${p.s.limiar} (${pct}% do limite).` : '';
+        return {
+          id: d.device_id, estado, titulo: `Alerta: ${infoEstado(estado).curto}`, local: sensor ? `${d.nome} • ${sensor}` : d.nome, desde,
+          icone: 'warning',
+          texto: estado === 'CRITICO'
+            ? `${leitura} Não acenda luzes nem fogo, abra as janelas e feche o registro do gás.`
+            : `${leitura} Verifique a ventilação do ambiente.`,
+        };
+      });
+  });
+
   info(estado: Estado) { return infoEstado(estado); }
-  async atualizar(evento: RefresherCustomEvent): Promise<void> { await this.safehome.atualizar(); evento.target.complete(); }
 
   async testar(): Promise<void> {
-    this.testando.set(true);
+    this.enviando.set(true);
     try {
       await this.safehome.testarAlarme();
-      await this.aviso('Teste de alarme disparado.', 'success');
     } catch (err) {
-      await this.aviso(err instanceof Error ? err.message : 'Falha ao testar', 'danger');
+      const t = await this.toast.create({ message: err instanceof Error ? err.message : 'Falha ao testar', duration: 2600, color: 'danger', position: 'top' });
+      await t.present();
     } finally {
-      this.testando.set(false);
+      this.enviando.set(false);
     }
   }
-  private async aviso(message: string, color: 'success' | 'danger'): Promise<void> {
-    const t = await this.toast.create({ message, duration: 2200, color, position: 'top' });
-    await t.present();
-  }
+
+  async atualizar(evento: RefresherCustomEvent): Promise<void> { await this.safehome.atualizar(); evento.target.complete(); }
 }

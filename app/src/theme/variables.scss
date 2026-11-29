@@ -1,93 +1,108 @@
-/* SafeHome — design system
-   App de monitoramento de gás e fumaça. Visual minimalista e sério,
-   uma cor de destaque, neutros frios, cantos suaves e modo escuro nativo. */
-
+// =============================================================================
+// SafeHome Design System (do Stitch). Tokens em CSS custom properties.
+// Claro em :root, escuro em .ion-palette-dark (ThemeService liga/desliga).
+// =============================================================================
 :root {
-  /* Marca / destaque */
+  --sh-f-display: 'Wix Madefor Display', 'Instrument Sans', system-ui, sans-serif;
+  --sh-f-body: 'Instrument Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sh-f-mono: 'Red Hat Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
   --sh-brand: #2f6bff;
-  --sh-brand-strong: #1f4fd6;
+  --sh-primary: #0051df;
+  --sh-on-primary: #ffffff;
+  --sh-secondary-c: #eff0ff;
+  --sh-on-secondary-c: #142c6a;
 
-  /* Cor de destaque do Ionic = marca */
-  --ion-color-primary: #2f6bff;
-  --ion-color-primary-rgb: 47, 107, 255;
-  --ion-color-primary-contrast: #ffffff;
-  --ion-color-primary-contrast-rgb: 255, 255, 255;
-  --ion-color-primary-shade: #295ee0;
-  --ion-color-primary-tint: #447aff;
+  --sh-bg: #f5f7fb;
+  --sh-card: #ffffff;               // surface-container-lowest
+  --sh-surface-low: #f0f3fa;
+  --sh-surface-mid: #e8ecf5;        // surface-container
+  --sh-surface-high: #dfe4f0;
+  --sh-on-surface: #191b24;
+  --sh-on-surface-var: #434655;
+  --sh-outline: #737687;
+  --sh-outline-var: #c3c5d8;
+  --sh-hairline: rgba(195, 197, 216, 0.4);
 
-  /* Semânticos (estados) refinados */
-  --ion-color-success: #1f9d57;
-  --ion-color-success-rgb: 31, 157, 87;
-  --ion-color-success-contrast: #ffffff;
-  --ion-color-success-shade: #1b8a4c;
-  --ion-color-success-tint: #35a768;
+  --sh-normal: #006e2d;   --sh-on-normal: #ffffff;   --sh-normal-c: #dcfce7;   --sh-on-normal-c: #002109;
+  --sh-warning: #904d00;  --sh-on-warning: #ffffff;  --sh-warning-c: #fef3c7;  --sh-on-warning-c: #2f1500;
+  --sh-critical: #bf0715; --sh-on-critical: #ffffff; --sh-critical-c: #fee2e2; --sh-on-critical-c: #410002;
+  --sh-offline: #475569;  --sh-on-offline: #ffffff;  --sh-offline-c: #e2e8f0;  --sh-on-offline-c: #0f172a;
+  --sh-dot-normal: #16a34a; --sh-dot-warning: #d97706; --sh-dot-critical: #dc2626; --sh-dot-offline: #64748b;
 
-  --ion-color-warning: #e0a008;
-  --ion-color-warning-rgb: 224, 160, 8;
-  --ion-color-warning-contrast: #1a1200;
-  --ion-color-warning-shade: #c58d07;
-  --ion-color-warning-tint: #e3ac21;
+  --sh-shadow: 0 4px 20px rgba(25, 27, 36, 0.05);
+  --sh-shadow-ring: 0 8px 30px rgba(25, 27, 36, 0.06);
+  --sh-card-border: transparent;
 
-  --ion-color-danger: #e03e3e;
-  --ion-color-danger-rgb: 224, 62, 62;
-  --ion-color-danger-contrast: #ffffff;
-  --ion-color-danger-shade: #c63737;
-  --ion-color-danger-tint: #e35151;
+  --sh-r-sm: 8px; --sh-r: 12px; --sh-r-md: 16px; --sh-r-lg: 20px; --sh-r-xl: 24px;
+  --sh-ease: cubic-bezier(0.2, 0, 0, 1);
 
-  /* Tokens próprios usados pelas telas */
-  --sh-radius: 20px;
-  --sh-radius-sm: 14px;
-  --sh-gap: 16px;
-  --sh-surface: #ffffff;
-  --sh-surface-2: #f4f6fb;
-  --sh-elev: 0 6px 20px rgba(17, 24, 39, 0.08);
-  --sh-elev-sm: 0 1px 2px rgba(17, 24, 39, 0.06);
-  --sh-border: rgba(17, 24, 39, 0.08);
-  --sh-muted: #6b7384;
+  // ---- Ionic usando os tokens ----
+  --ion-font-family: var(--sh-f-body);
+  --ion-background-color: var(--sh-bg);
+  --ion-background-color-rgb: 245, 247, 251;
+  --ion-text-color: var(--sh-on-surface);
+  --ion-text-color-rgb: 25, 27, 36;
+  --ion-item-background: var(--sh-card);
+  --ion-toolbar-background: var(--sh-bg);
+  --ion-tab-bar-background: var(--sh-card);
+  --ion-tab-bar-color: var(--sh-on-surface-var);
+  --ion-tab-bar-color-selected: var(--sh-primary);
 
-  /* Fundo geral mais frio que branco puro */
-  --ion-background-color: #f4f6fb;
-  --ion-background-color-rgb: 244, 246, 251;
-  --ion-text-color: #141821;
-  --ion-text-color-rgb: 20, 24, 33;
-  --ion-item-background: #ffffff;
-  --ion-toolbar-background: #f4f6fb;
-  --ion-tab-bar-background: rgba(255, 255, 255, 0.92);
-  --ion-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --ion-color-primary: #0051df; --ion-color-primary-rgb: 0, 81, 223; --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255; --ion-color-primary-shade: #0047c4; --ion-color-primary-tint: #1a62e2;
+  --ion-color-success: #006e2d; --ion-color-success-rgb: 0, 110, 45; --ion-color-success-contrast: #ffffff;
+  --ion-color-success-contrast-rgb: 255, 255, 255; --ion-color-success-shade: #006128; --ion-color-success-tint: #1a7d42;
+  --ion-color-warning: #904d00; --ion-color-warning-rgb: 144, 77, 0; --ion-color-warning-contrast: #ffffff;
+  --ion-color-warning-contrast-rgb: 255, 255, 255; --ion-color-warning-shade: #7f4400; --ion-color-warning-tint: #9b5f1a;
+  --ion-color-danger: #bf0715; --ion-color-danger-rgb: 191, 7, 21; --ion-color-danger-contrast: #ffffff;
+  --ion-color-danger-contrast-rgb: 255, 255, 255; --ion-color-danger-shade: #a80612; --ion-color-danger-tint: #c5202c;
+  --ion-color-medium: #475569; --ion-color-medium-rgb: 71, 85, 105; --ion-color-medium-contrast: #ffffff;
+  --ion-color-medium-contrast-rgb: 255, 255, 255; --ion-color-medium-shade: #3e4b5c; --ion-color-medium-tint: #596678;
 }
 
-/* ===== Modo escuro ===== */
 .ion-palette-dark {
-  --sh-brand: #5b8bff;
-  --sh-brand-strong: #7aa2ff;
+  --sh-primary: #648aff;
+  --sh-on-primary: #00174d;
+  --sh-secondary-c: #2e4382;
+  --sh-on-secondary-c: #eff0ff;
 
-  --ion-color-primary: #5b8bff;
-  --ion-color-primary-rgb: 91, 139, 255;
-  --ion-color-primary-contrast: #0a1020;
-  --ion-color-primary-contrast-rgb: 10, 16, 32;
-  --ion-color-primary-shade: #507bE0;
-  --ion-color-primary-tint: #6c97ff;
+  --sh-bg: #11131b;
+  --sh-card: #191b24;               // surface-container-low no escuro
+  --sh-surface-low: #191b24;
+  --sh-surface-mid: #1e212b;
+  --sh-surface-high: #282a33;
+  --sh-on-surface: #e1e1ee;
+  --sh-on-surface-var: #c3c5d8;
+  --sh-outline: #8d90a1;
+  --sh-outline-var: #434655;
+  --sh-hairline: rgba(67, 70, 85, 0.4);
 
-  --ion-color-success: #35c07b;
-  --ion-color-success-rgb: 53, 192, 123;
-  --ion-color-warning: #f5bd3f;
-  --ion-color-warning-rgb: 245, 189, 63;
-  --ion-color-danger: #ff5b5b;
-  --ion-color-danger-rgb: 255, 91, 91;
+  --sh-normal: #43c265;   --sh-on-normal: #002109;   --sh-normal-c: #003914;   --sh-on-normal-c: #c5ffc8;
+  --sh-warning: #fa9129;  --sh-on-warning: #2f1500;  --sh-warning-c: #4d2600;  --sh-on-warning-c: #ffdcc3;
+  --sh-critical: #ff544a; --sh-on-critical: #410002; --sh-critical-c: #690005; --sh-on-critical-c: #ffdad6;
+  --sh-offline: #94a3b8;  --sh-on-offline: #0f172a;  --sh-offline-c: #1e293b;  --sh-on-offline-c: #e2e8f0;
 
-  --sh-surface: #151a24;
-  --sh-surface-2: #0d1017;
-  --sh-elev: 0 6px 20px rgba(0, 0, 0, 0.45);
-  --sh-elev-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --sh-border: rgba(255, 255, 255, 0.09);
-  --sh-muted: #8b93a7;
+  --sh-shadow: none;
+  --sh-shadow-ring: none;
+  --sh-card-border: rgba(67, 70, 85, 0.4);
 
-  --ion-background-color: #0d1017;
-  --ion-background-color-rgb: 13, 16, 23;
-  --ion-text-color: #eef1f7;
-  --ion-text-color-rgb: 238, 241, 247;
-  --ion-item-background: #151a24;
-  --ion-toolbar-background: #0d1017;
-  --ion-tab-bar-background: rgba(13, 16, 23, 0.92);
-  --ion-color-step-150: #1b212d;
+  --ion-background-color: var(--sh-bg);
+  --ion-background-color-rgb: 17, 19, 27;
+  --ion-text-color: var(--sh-on-surface);
+  --ion-text-color-rgb: 225, 225, 238;
+  --ion-item-background: var(--sh-card);
+  --ion-toolbar-background: var(--sh-bg);
+  --ion-tab-bar-background: var(--sh-card);
+
+  --ion-color-primary: #648aff; --ion-color-primary-rgb: 100, 138, 255; --ion-color-primary-contrast: #00174d;
+  --ion-color-primary-contrast-rgb: 0, 23, 77; --ion-color-primary-shade: #5879e0; --ion-color-primary-tint: #7496ff;
+  --ion-color-success: #43c265; --ion-color-success-rgb: 67, 194, 101; --ion-color-success-contrast: #002109;
+  --ion-color-success-contrast-rgb: 0, 33, 9; --ion-color-success-shade: #3bab59; --ion-color-success-tint: #56c874;
+  --ion-color-warning: #fa9129; --ion-color-warning-rgb: 250, 145, 41; --ion-color-warning-contrast: #2f1500;
+  --ion-color-warning-contrast-rgb: 47, 21, 0; --ion-color-warning-shade: #dc8024; --ion-color-warning-tint: #fb9c3e;
+  --ion-color-danger: #ff544a; --ion-color-danger-rgb: 255, 84, 74; --ion-color-danger-contrast: #410002;
+  --ion-color-danger-contrast-rgb: 65, 0, 2; --ion-color-danger-shade: #e04a41; --ion-color-danger-tint: #ff655c;
+  --ion-color-medium: #94a3b8; --ion-color-medium-rgb: 148, 163, 184; --ion-color-medium-contrast: #0f172a;
+  --ion-color-medium-contrast-rgb: 15, 23, 42; --ion-color-medium-shade: #828fa2; --ion-color-medium-tint: #9facbf;
 }

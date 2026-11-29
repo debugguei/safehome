@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "start": "ng serve",
+    "start:rede": "ng serve --host 0.0.0.0",
     "build": "ng build"
   },
   "dependencies": {
@@ -14,6 +15,12 @@
     "@angular/platform-browser": "^19.2.0",
     "@angular/platform-browser-dynamic": "^19.2.0",
     "@angular/router": "^19.2.0",
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@fontsource-variable/material-symbols-outlined": "^5.3.9",
+    "@fontsource/instrument-sans": "^5.3.0",
+    "@fontsource/red-hat-mono": "^5.3.0",
+    "@fontsource/wix-madefor-display": "^5.3.0",
     "@ionic/angular": "^8.5.0",
     "ionicons": "^7.4.0",
     "rxjs": "~7.8.0",
@@ -24,6 +31,7 @@
     "@angular-devkit/build-angular": "^19.2.0",
     "@angular/cli": "^19.2.0",
     "@angular/compiler-cli": "^19.2.0",
+    "@capacitor/cli": "^7.6.11",
     "@ionic/cli": "^7.2.1",
     "typescript": "~5.6.3"
   }

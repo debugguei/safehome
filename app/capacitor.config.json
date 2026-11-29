@@ -1,0 +1,9 @@
+{
+  "appId": "com.debugguei.safehome",
+  "appName": "SafeHome",
+  "webDir": "www/browser",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}

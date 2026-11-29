@@ -4,14 +4,25 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
+// .env opcional (na Discloud as variáveis podem ir num .env dentro do zip).
+// Precisa vir antes de ler qualquer process.env.
+try { if (fs.existsSync(path.join(__dirname, '.env'))) process.loadEnvFile(path.join(__dirname, '.env')); }
+catch (err) { console.error('Não foi possível ler o .env:', err.message); }
+const { criarArmazenamento } = require('./armazenamento');
+const { Contas, ErroConta } = require('./contas');
 
-const VERSAO = '1.2.0';
+const VERSAO = '2.0.0';
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const ARQ_LEITURAS = path.join(DATA_DIR, 'leituras.ndjson');
-const ARQ_EVENTOS = path.join(DATA_DIR, 'eventos.ndjson');
-const ARQ_NOMES = path.join(DATA_DIR, 'nomes.json');
 const DEVICE_TOKEN = process.env.DEVICE_TOKEN || '';
+// Pasta do app Ionic compilado (npm run build em app/). O servidor entrega o app
+// no mesmo endereço da API, então o celular só precisa abrir http://IP_DO_PC:3000
+// No pacote da Square Cloud o app fica em ./public; no projeto, em ../app/www/browser.
+const STATIC_DIR = path.resolve(process.env.STATIC_DIR
+  || (fs.existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : path.join(__dirname, '..', 'app', 'www', 'browser')));
+// Login obrigatório para o app (status, histórico, teste...). AUTH_OBRIGATORIO=0 desliga.
+const AUTH_OBRIGATORIO = process.env.AUTH_OBRIGATORIO !== '0';
 
 const LIMIARES = {
   fumaca: Number(process.env.LIMIAR_FUMACA) || 1500,
@@ -26,7 +37,6 @@ const MAX_EVENTOS = 200;
 const MAX_LEITURAS = 500;
 const ADC_MAX = 4095;
 const MAX_CORPO_BYTES = 1024;
-const MAX_ARQUIVO_BYTES = 5 * 1024 * 1024;
 const ID_PADRAO = 'esp32-1';
 const INICIO = Date.now();
 
@@ -40,7 +50,8 @@ let eventos = [];
 let sequencia = 0;
 let nomes = {};
 let leiturasRecebidas = 0;
-const armazenamento = { gravando: true, erro: null };
+let store = null;
+let contas = null;
 
 class CorpoGrande extends Error {}
 
@@ -66,59 +77,21 @@ function nomeDe(id) {
   return nomes[id] || `Sensor ${id}`;
 }
 
-function lerUltimasLinhas(arquivo, n) {
-  if (!fs.existsSync(arquivo)) return [];
-  const tamanho = fs.statSync(arquivo).size;
-  if (tamanho === 0) return [];
-  const bloco = Math.min(tamanho, n * 1024 + 8192);
-  const buffer = Buffer.alloc(bloco);
-  const fd = fs.openSync(arquivo, 'r');
-  try { fs.readSync(fd, buffer, 0, bloco, tamanho - bloco); } finally { fs.closeSync(fd); }
-  const linhas = buffer.toString('utf8').split('\n').filter(Boolean);
-  if (bloco < tamanho) linhas.shift();
-  const objetos = [];
-  for (const linha of linhas.slice(-n)) {
-    try { objetos.push(JSON.parse(linha)); } catch (_) { /* ignora linha corrompida */ }
-  }
-  return objetos;
-}
-
-function anexar(arquivo, objeto) {
-  try {
-    if (fs.existsSync(arquivo) && fs.statSync(arquivo).size > MAX_ARQUIVO_BYTES) {
-      fs.renameSync(arquivo, arquivo.replace(/\.ndjson$/, `-${Date.now()}.ndjson`));
-    }
-    fs.appendFileSync(arquivo, JSON.stringify(objeto) + '\n');
-    if (!armazenamento.gravando) log('info', 'gravação restabelecida');
-    armazenamento.gravando = true; armazenamento.erro = null;
-  } catch (err) {
-    armazenamento.gravando = false; armazenamento.erro = err.message;
-    log('erro', 'falha ao gravar', { arquivo: path.basename(arquivo), erro: err.message });
-  }
-}
-
-function salvarNomes() {
-  try { fs.writeFileSync(ARQ_NOMES, JSON.stringify(nomes)); }
-  catch (err) { log('erro', 'falha ao salvar nomes', { erro: err.message }); }
-}
-
-function restaurar() {
-  try { if (fs.existsSync(ARQ_NOMES)) nomes = JSON.parse(fs.readFileSync(ARQ_NOMES, 'utf8')) || {}; }
-  catch (_) { nomes = {}; }
-
-  for (const leitura of lerUltimasLinhas(ARQ_LEITURAS, MAX_LEITURAS * 4)) {
+async function restaurar() {
+  try { nomes = (await store.carregarNomes()) || {}; } catch (_) { nomes = {}; }
+  for (const leitura of await store.carregarLeituras(MAX_LEITURAS)) {
     const id = leitura.device_id || ID_PADRAO;
     const d = disp(id);
     d.leituras.push(leitura);
     if (d.leituras.length > MAX_LEITURAS) d.leituras.shift();
     d.ultimaLeitura = leitura;
   }
-  eventos = lerUltimasLinhas(ARQ_EVENTOS, MAX_EVENTOS);
+  eventos = await store.carregarEventos(MAX_EVENTOS);
   if (eventos.length) {
     sequencia = eventos[eventos.length - 1].sequencia;
     for (const ev of eventos) disp(ev.device_id || ID_PADRAO).ultimoEstado = ev.para;
   }
-  log('info', 'estado restaurado', { dispositivos: dispositivos.size, eventos: eventos.length });
+  log('info', 'estado restaurado', { armazenamento: store.tipo, dispositivos: dispositivos.size, eventos: eventos.length });
 }
 
 function classificar(valor, limite) {
@@ -169,7 +142,7 @@ function registrarEvento(id, de, para, info, agora) {
   };
   eventos.push(evento);
   if (eventos.length > MAX_EVENTOS) eventos.shift();
-  anexar(ARQ_EVENTOS, evento);
+  store.salvarEvento(evento);
   log('info', 'mudança de estado', { device_id: id, de, para, sequencia });
 }
 
@@ -210,19 +183,23 @@ function validarLeitura(corpo) {
   let id = dados.device_id;
   if (id === undefined) id = ID_PADRAO;
   else if (!idValido(id)) throw new Error('device_id inválido');
-  return { id, valores };
+  // Opcionais, enviados pelo firmware: força do sinal e nome da rede Wi-Fi.
+  const extras = {};
+  if (Number.isInteger(dados.rssi) && dados.rssi >= -127 && dados.rssi <= 0) extras.rssi = dados.rssi;
+  if (typeof dados.rede === 'string' && dados.rede.length >= 1 && dados.rede.length <= 32) extras.rede = dados.rede;
+  return { id, valores, extras };
 }
 
 function receberLeitura(corpo, simulado, idQuery) {
-  const { id: idCorpo, valores } = validarLeitura(corpo);
+  const { id: idCorpo, valores, extras } = validarLeitura(corpo);
   const id = idQuery && idValido(idQuery) ? idQuery : idCorpo;
-  const leitura = { recebido_em: new Date().toISOString(), device_id: id, simulado, ...valores };
+  const leitura = { recebido_em: new Date().toISOString(), device_id: id, simulado, ...valores, ...extras };
   const d = disp(id);
   d.ultimaLeitura = leitura;
   d.leituras.push(leitura);
   if (d.leituras.length > MAX_LEITURAS) d.leituras.shift();
   leiturasRecebidas += 1;
-  anexar(ARQ_LEITURAS, leitura);
+  store.salvarLeitura(leitura);
   atualizarDisp(id);
 }
 
@@ -266,6 +243,7 @@ function responderStatus(res) {
   const devices = infos.map((i) => ({
     device_id: i.id, nome: nomeDe(i.id), overall_state: i.overall, conectado: i.conectado,
     simulado: i.simulado, teste: i.teste, ultima_leitura_em: i.ultima_leitura_em, sensores: i.sensores,
+    rede: disp(i.id).ultimaLeitura?.rede ?? null, rssi: disp(i.id).ultimaLeitura?.rssi ?? null,
   }));
   const primario = devices.find((d) => d.device_id === ID_PADRAO) || devices[0] || null;
   enviarJson(res, 200, {
@@ -308,12 +286,20 @@ function responderLeituras(res, url) {
   });
 }
 
-function responderHealth(res) {
+async function responderHealth(res) {
   enviarJson(res, 200, {
-    schema_version: 2, status: armazenamento.gravando ? 'OK' : 'DEGRADADO', versao: VERSAO,
-    uptime_s: Math.floor((Date.now() - INICIO) / 1000), armazenamento,
+    schema_version: 2, status: store.estado.gravando ? 'OK' : 'DEGRADADO', versao: VERSAO,
+    uptime_s: Math.floor((Date.now() - INICIO) / 1000), armazenamento: store.estado,
     leituras_recebidas: leiturasRecebidas, dispositivos: dispositivos.size, token_obrigatorio: Boolean(DEVICE_TOKEN),
+    login_obrigatorio: AUTH_OBRIGATORIO, cadastro: await contas.modoCadastro(),
   });
+}
+
+function dispararTeste(id) {
+  const agora = Date.now();
+  disp(id).teste = { ate: agora + TESTE_MS };
+  atualizarDisp(id, agora);
+  log('info', 'autoteste disparado', { device_id: id, ate_ms: TESTE_MS });
 }
 
 function responderSelftest(res, corpo) {
@@ -324,76 +310,207 @@ function responderSelftest(res, corpo) {
       if (d.device_id !== undefined) { if (!idValido(d.device_id)) return erro(res, 400, 'INVALID_PARAMETER', 'device_id inválido'); id = d.device_id; }
     } catch (_) { return erro(res, 400, 'INVALID_PARAMETER', 'JSON inválido'); }
   }
-  const agora = Date.now();
-  disp(id).teste = { ate: agora + TESTE_MS };
-  atualizarDisp(id, agora);
-  log('info', 'autoteste disparado', { device_id: id, ate_ms: TESTE_MS });
+  dispararTeste(id);
   enviarJson(res, 200, { schema_version: 2, status: 'TESTE_INICIADO', device_id: id, dura_ms: TESTE_MS });
 }
 
-function responderRenomear(res, corpo) {
+async function responderRenomear(res, corpo) {
   let d;
   try { d = JSON.parse(corpo); } catch (_) { return erro(res, 400, 'INVALID_PARAMETER', 'JSON inválido'); }
   if (!idValido(d.device_id)) return erro(res, 400, 'INVALID_PARAMETER', 'device_id inválido');
   const nome = typeof d.nome === 'string' ? d.nome.trim() : '';
   if (!nome || nome.length > 40) return erro(res, 400, 'INVALID_PARAMETER', 'nome deve ter de 1 a 40 caracteres');
   nomes[d.device_id] = nome;
-  salvarNomes();
+  try { await store.salvarNome(d.device_id, nome); }
+  catch (err) { log('erro', 'falha ao salvar nome', { erro: err.message }); return erro(res, 500, 'INTERNAL', 'Não foi possível salvar o nome.'); }
   enviarJson(res, 200, { schema_version: 2, device_id: d.device_id, nome });
 }
 
-function tratar(req, res) {
-  const url = new URL(req.url, 'http://localhost');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Token');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.map': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png',
+  '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.txt': 'text/plain; charset=utf-8',
+};
 
-  if (req.method === 'POST' && url.pathname === '/api/gas') {
-    if (!autorizado(req)) return enviarTexto(res, 401, 'nao autorizado');
-    lerCorpo(req, MAX_CORPO_BYTES)
-      .then((corpo) => { receberLeitura(corpo, url.searchParams.get('simulado') === '1', url.searchParams.get('id')); enviarTexto(res, 200, 'lido'); })
-      .catch((err) => { if (err instanceof CorpoGrande) return enviarTexto(res, 413, 'muito grande'); log('aviso', 'leitura rejeitada', { motivo: err.message }); enviarTexto(res, 400, 'invalido'); });
-    return;
+/** Entrega os arquivos do app. Rotas sem extensão (ex.: /tabs/inicio) caem no index.html (SPA). */
+function servirEstatico(res, caminho, soCabecalho = false) {
+  const indice = path.join(STATIC_DIR, 'index.html');
+  if (!fs.existsSync(indice)) {
+    return enviarTexto(res, 404, 'App ainda não compilado. Rode "npm run build" dentro da pasta app e recarregue.');
   }
-  if (req.method === 'POST' && url.pathname === '/api/v1/selftest') {
-    lerCorpo(req, MAX_CORPO_BYTES).then((c) => responderSelftest(res, c)).catch(() => erro(res, 400, 'INVALID_PARAMETER', 'corpo inválido'));
-    return;
+  let relativo;
+  try { relativo = decodeURIComponent(caminho); } catch (_) { return erro(res, 400, 'INVALID_PARAMETER', 'Caminho inválido'); }
+  let arquivo = path.resolve(STATIC_DIR, '.' + relativo);
+  if (arquivo !== STATIC_DIR && !arquivo.startsWith(STATIC_DIR + path.sep)) return erro(res, 403, 'FORBIDDEN', 'Acesso negado');
+  let info = null;
+  try { info = fs.statSync(arquivo); } catch (_) { info = null; }
+  if (!info || info.isDirectory()) {
+    if (path.extname(relativo)) return erro(res, 404, 'NOT_FOUND', 'Arquivo inexistente');
+    arquivo = indice;
   }
-  if (req.method === 'POST' && url.pathname === '/api/v1/devices') {
-    lerCorpo(req, MAX_CORPO_BYTES).then((c) => responderRenomear(res, c)).catch(() => erro(res, 400, 'INVALID_PARAMETER', 'corpo inválido'));
-    return;
-  }
+  const ext = path.extname(arquivo).toLowerCase();
+  const semCache = ext === '.html' || ext === '.webmanifest';
+  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': semCache ? 'no-cache' : 'public, max-age=3600' });
+  if (soCabecalho) return res.end();
+  fs.createReadStream(arquivo).on('error', () => res.end()).pipe(res);
+}
 
-  if (req.method !== 'GET') { res.setHeader('Allow', 'GET, POST, OPTIONS'); return erro(res, 405, 'METHOD_NOT_ALLOWED', 'Método não permitido'); }
+function ipsDaRede() {
+  const ips = [];
+  for (const lista of Object.values(os.networkInterfaces())) {
+    for (const i of lista || []) if (i.family === 'IPv4' && !i.internal) ips.push(i.address);
+  }
+  return ips;
+}
 
-  try {
-    if (url.pathname === '/api/v1/status') return responderStatus(res);
-    if (url.pathname === '/api/v1/events') return responderEventos(res, url);
-    if (url.pathname === '/api/v1/readings') return responderLeituras(res, url);
-    if (url.pathname === '/api/v1/health') return responderHealth(res);
-  } catch (err) {
-    log('erro', 'falha na resposta', { rota: url.pathname, erro: err.message });
-    return erro(res, 500, 'INTERNAL', 'Erro interno');
+function ipCliente(req) {
+  const cf = req.headers['cf-connecting-ip'];
+  if (typeof cf === 'string' && cf) return cf;
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff) return xff.split(',')[0].trim();
+  return req.socket.remoteAddress || '?';
+}
+
+async function corpoJson(req) {
+  const corpo = await lerCorpo(req, MAX_CORPO_BYTES);
+  if (!corpo.trim()) return {};
+  let dados;
+  try { dados = JSON.parse(corpo); } catch (_) { throw new ErroConta(400, 'INVALID_PARAMETER', 'JSON inválido'); }
+  if (!dados || typeof dados !== 'object' || Array.isArray(dados)) throw new ErroConta(400, 'INVALID_PARAMETER', 'corpo deve ser objeto');
+  return dados;
+}
+
+/** Rotas de conta: /api/v1/auth/... */
+async function tratarConta(req, res, rota) {
+  if (req.method === 'GET' && rota === 'config') {
+    return enviarJson(res, 200, { schema_version: 2, login_obrigatorio: AUTH_OBRIGATORIO, cadastro: await contas.modoCadastro() });
+  }
+  if (req.method === 'POST' && rota === 'registrar') {
+    const sessao = await contas.registrar(await corpoJson(req));
+    log('info', 'conta criada', { usuario: sessao.usuario.id });
+    return enviarJson(res, 201, { schema_version: 2, ...sessao });
+  }
+  if (req.method === 'POST' && rota === 'entrar') {
+    return enviarJson(res, 200, { schema_version: 2, ...(await contas.entrar(await corpoJson(req), ipCliente(req))) });
+  }
+  const usuario = await contas.autenticar(req);
+  if (!usuario) return erro(res, 401, 'NAO_AUTENTICADO', 'Faça login para continuar.');
+  if (req.method === 'GET' && rota === 'eu') return enviarJson(res, 200, { schema_version: 2, usuario });
+  if (req.method === 'POST' && rota === 'sair') { await contas.sair(req); return enviarJson(res, 200, { schema_version: 2, status: 'SAIU' }); }
+  if (req.method === 'POST' && rota === 'senha') {
+    return enviarJson(res, 200, { schema_version: 2, ...(await contas.trocarSenha(usuario, await corpoJson(req))) });
   }
   return erro(res, 404, 'NOT_FOUND', 'Rota inexistente');
 }
 
-const servidor = http.createServer(tratar);
+async function tratar(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Token, Authorization');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+  const rota = url.pathname;
+  const ehApi = rota.startsWith('/api/');
+
+  // ---- ESP32 (token do dispositivo) ----
+  if (req.method === 'POST' && (rota === '/api/gas' || rota === '/api/gas/teste')) {
+    if (!autorizado(req)) return enviarTexto(res, 401, 'nao autorizado');
+    try {
+      const corpo = await lerCorpo(req, MAX_CORPO_BYTES);
+      if (rota === '/api/gas') {
+        receberLeitura(corpo, url.searchParams.get('simulado') === '1', url.searchParams.get('id'));
+        return enviarTexto(res, 200, 'lido');
+      }
+      let id = ID_PADRAO;
+      try { const d = corpo.trim() ? JSON.parse(corpo) : {}; if (d.device_id !== undefined) id = d.device_id; } catch (_) { id = null; }
+      if (!idValido(id)) return enviarTexto(res, 400, 'invalido');
+      dispararTeste(id);
+      return enviarTexto(res, 200, 'teste');
+    } catch (err) {
+      if (err instanceof CorpoGrande) return enviarTexto(res, 413, 'muito grande');
+      log('aviso', 'leitura rejeitada', { motivo: err.message });
+      return enviarTexto(res, 400, 'invalido');
+    }
+  }
+
+  // ---- Contas ----
+  if (rota.startsWith('/api/v1/auth/')) return tratarConta(req, res, rota.slice('/api/v1/auth/'.length));
+
+  // ---- Públicas ----
+  if (req.method === 'GET' && rota === '/api/v1/health') return responderHealth(res);
+  if (!ehApi) {
+    if (req.method === 'GET' || req.method === 'HEAD') return servirEstatico(res, rota, req.method === 'HEAD');
+    res.setHeader('Allow', 'GET, HEAD');
+    return erro(res, 405, 'METHOD_NOT_ALLOWED', 'Método não permitido');
+  }
+
+  // ---- App (login) ----
+  const rotasApp = {
+    'GET /api/v1/status': () => responderStatus(res),
+    'GET /api/v1/events': () => responderEventos(res, url),
+    'GET /api/v1/readings': () => responderLeituras(res, url),
+    'POST /api/v1/selftest': async () => responderSelftest(res, await lerCorpo(req, MAX_CORPO_BYTES)),
+    'POST /api/v1/devices': async () => responderRenomear(res, await lerCorpo(req, MAX_CORPO_BYTES)),
+  };
+  const acao = rotasApp[`${req.method} ${rota}`];
+  if (!acao) {
+    if (Object.keys(rotasApp).some((k) => k.endsWith(` ${rota}`))) {
+      res.setHeader('Allow', 'GET, POST, OPTIONS');
+      return erro(res, 405, 'METHOD_NOT_ALLOWED', 'Método não permitido');
+    }
+    return erro(res, 404, 'NOT_FOUND', 'Rota inexistente');
+  }
+  if (AUTH_OBRIGATORIO && !(await contas.autenticar(req))) return erro(res, 401, 'NAO_AUTENTICADO', 'Faça login para continuar.');
+  return acao();
+}
+
+function tratarSeguro(req, res) {
+  tratar(req, res).catch((err) => {
+    if (err instanceof CorpoGrande) return erro(res, 413, 'TOO_LARGE', 'Corpo muito grande');
+    if (err instanceof ErroConta) return erro(res, err.status, err.codigo, err.message);
+    log('erro', 'falha na resposta', { rota: req.url, erro: err.message });
+    if (!res.headersSent) erro(res, 500, 'INTERNAL', 'Erro interno');
+    else res.end();
+  });
+}
+
+const servidor = http.createServer(tratarSeguro);
 servidor.requestTimeout = 10000;
 servidor.headersTimeout = 10000;
 servidor.keepAliveTimeout = 5000;
 
-if (require.main === module) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  restaurar();
+async function iniciar() {
+  store = criarArmazenamento({ dataDir: DATA_DIR, log });
+  await store.iniciar();
+  contas = new Contas(store);
+  await restaurar();
   setInterval(() => { try { atualizarTodos(); } catch (err) { log('erro', 'checagem', { erro: err.message }); } }, CHECAGEM_MS).unref();
-  servidor.listen(PORT, () => log('info', 'servidor no ar', { versao: VERSAO, porta: PORT, dados: DATA_DIR, token: Boolean(DEVICE_TOKEN) }));
-  const encerrar = (s) => { log('info', 'encerrando', { sinal: s }); servidor.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); };
+  servidor.listen(PORT, process.env.HOST || undefined, () => {
+    const ips = ipsDaRede();
+    log('info', 'servidor no ar', {
+      versao: VERSAO, porta: PORT, armazenamento: store.tipo, token: Boolean(DEVICE_TOKEN), login: AUTH_OBRIGATORIO,
+      ips, app: fs.existsSync(path.join(STATIC_DIR, 'index.html')),
+    });
+    console.log('\n  SafeHome no ar. Use um destes endereços (celular e ESP32 na mesma rede Wi-Fi):');
+    for (const ip of ips) console.log(`    http://${ip}:${PORT}`);
+    if (!ips.length) console.log(`    http://localhost:${PORT}  (nenhuma rede encontrada)`);
+    console.log('');
+  });
+  const encerrar = (sinal) => {
+    log('info', 'encerrando', { sinal });
+    servidor.close(() => { store.fechar().finally(() => process.exit(0)); });
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
   process.on('SIGINT', () => encerrar('SIGINT'));
   process.on('SIGTERM', () => encerrar('SIGTERM'));
   process.on('unhandledRejection', (err) => log('erro', 'promessa rejeitada', { erro: String(err) }));
+}
+
+if (require.main === module) {
+  iniciar().catch((err) => { log('erro', 'não foi possível iniciar', { erro: err.message }); process.exit(1); });
 }
 
 module.exports = { servidor, classificar, validarLeitura, LIMIARES };

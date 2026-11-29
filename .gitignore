@@ -1,3 +1,9 @@
 node_modules/
 www/
 backend/data/
+app/android/
+deploy/
+backend/.env
+backend/.env.producao
+*.pem
+.angular/

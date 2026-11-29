@@ -1,0 +1,54 @@
+# Gera o APK do app SafeHome na nuvem do GitHub (não precisa de Android Studio).
+# Roda sozinho a cada push que mexe em app/, ou manualmente em Actions > Gerar APK > Run workflow.
+# O APK fica em Actions > (execução) > Artifacts > SafeHome-apk.
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/apk.yml']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Compilar o app
+        run: npm run build
+
+      - name: Criar projeto Android
+        run: npx cap add android
+
+      - name: Liberar http (servidor sem HTTPS)
+        run: sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
+
+      - name: Copiar o app para o Android
+        run: npx cap sync android
+
+      - name: Gerar APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SafeHome-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk

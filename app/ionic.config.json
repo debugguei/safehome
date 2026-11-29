@@ -1,5 +1,7 @@
 {
   "name": "safehome",
-  "integrations": {},
+  "integrations": {
+    "capacitor": {}
+  },
   "type": "angular"
 }

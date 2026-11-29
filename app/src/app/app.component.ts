@@ -4,17 +4,18 @@ import { SafeHomeService } from './services/safehome.service';
 import { ThemeService } from './core/theme.service';
 import { AuthService } from './core/auth.service';
 import { BloqueioComponent } from './shared/bloqueio.component';
+import { EmergenciaComponent } from './shared/emergencia.component';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [IonApp, IonRouterOutlet, BloqueioComponent],
+  imports: [IonApp, IonRouterOutlet, BloqueioComponent, EmergenciaComponent],
   template: `
     <ion-app>
       <ion-router-outlet></ion-router-outlet>
-      @if (auth.bloqueado()) {
-        <app-bloqueio></app-bloqueio>
-      }
+      @if (auth.bloqueado()) { <app-bloqueio></app-bloqueio> }
+      <!-- Aviso de gás fica por cima de tudo, até do PIN: segurança vem antes da privacidade. -->
+      <app-emergencia></app-emergencia>
     </ion-app>
   `,
 })

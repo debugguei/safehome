@@ -1,27 +1,27 @@
 import { Component } from '@angular/core';
-import { IonIcon, IonLabel, IonTabBar, IonTabButton, IonTabs } from '@ionic/angular/standalone';
+import { IonLabel, IonTabBar, IonTabButton, IonTabs } from '@ionic/angular/standalone';
 
 @Component({
   selector: 'app-tabs',
   standalone: true,
-  imports: [IonTabs, IonTabBar, IonTabButton, IonIcon, IonLabel],
+  imports: [IonTabs, IonTabBar, IonTabButton, IonLabel],
   template: `
     <ion-tabs>
-      <ion-tab-bar slot="bottom">
+      <ion-tab-bar slot="bottom" aria-label="Navegação principal">
         <ion-tab-button tab="inicio">
-          <ion-icon name="home-outline"></ion-icon>
-          <ion-label>Painel</ion-label>
+          <span class="ms" aria-hidden="true">home</span>
+          <ion-label>Início</ion-label>
         </ion-tab-button>
         <ion-tab-button tab="historico">
-          <ion-icon name="time-outline"></ion-icon>
+          <span class="ms" aria-hidden="true">history</span>
           <ion-label>Histórico</ion-label>
         </ion-tab-button>
         <ion-tab-button tab="alertas">
-          <ion-icon name="notifications-outline"></ion-icon>
+          <span class="ms" aria-hidden="true">notifications</span>
           <ion-label>Alertas</ion-label>
         </ion-tab-button>
         <ion-tab-button tab="dispositivo">
-          <ion-icon name="hardware-chip-outline"></ion-icon>
+          <span class="ms" aria-hidden="true">memory</span>
           <ion-label>Dispositivo</ion-label>
         </ion-tab-button>
       </ion-tab-bar>

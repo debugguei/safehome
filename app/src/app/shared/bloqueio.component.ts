@@ -1,76 +1,73 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { IonIcon } from '@ionic/angular/standalone';
 import { AuthService } from '../core/auth.service';
-import { LogoComponent } from './logo.component';
 
 type Fase = 'verificar' | 'novo' | 'confirmar';
 
 @Component({
   selector: 'app-bloqueio',
   standalone: true,
-  imports: [IonIcon, LogoComponent],
   template: `
-    <div class="tela">
+    <div class="tela" role="dialog" aria-modal="true" aria-label="Desbloquear SafeHome">
       <div class="topo">
-        <app-logo [tamanho]="44"></app-logo>
-        <h1>SafeHome</h1>
-        <p>{{ titulo() }}</p>
+        <div class="logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M3 10.5L12 3L21 10.5V20C21 20.5523 20.5523 21 20 21H4C3.44772 21 3 20.5523 3 20V10.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <rect x="9" y="13" width="6" height="5" rx="1" fill="currentColor"/>
+            <path d="M10.5 13V11.5C10.5 10.6716 11.1716 10 12 10C12.8284 10 13.5 10.6716 13.5 11.5V13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <h1 class="t-hl">SafeHome</h1>
+        <p class="t-body var">{{ titulo() }}</p>
       </div>
 
-      <div class="pontos" [class.erro]="erro()">
-        @for (i of posicoes; track i) {
-          <span [class.cheio]="digitos().length > i"></span>
-        }
+      <div class="pontos" [class.erro]="erro()" aria-live="polite" [attr.aria-label]="digitos().length + ' de ' + posicoes.length + ' dígitos'">
+        @for (i of posicoes; track i) { <span [class.cheio]="digitos().length > i"></span> }
       </div>
-      <p class="aviso">{{ erro() || ' ' }}</p>
+      <p class="aviso t-label">{{ erro() }}</p>
 
       <div class="teclado">
         @for (t of teclas; track t) {
           @if (t === '') {
             <span></span>
           } @else if (t === 'del') {
-            <button type="button" (click)="apagar()" aria-label="Apagar">
-              <ion-icon name="backspace-outline"></ion-icon>
-            </button>
+            <button type="button" class="tecla-acao" (click)="apagar()" aria-label="Apagar"><span class="ms">backspace</span></button>
           } @else {
-            <button type="button" (click)="digitar(t)">{{ t }}</button>
+            <button type="button" class="num" (click)="digitar(t)">{{ t }}</button>
           }
         }
       </div>
 
       @if (auth.criando()) {
-        <button type="button" class="cancelar" (click)="cancelar()">Cancelar</button>
+        <button type="button" class="sh-btn texto cancelar" (click)="cancelar()">Cancelar</button>
       }
     </div>
   `,
   styles: [`
     .tela {
-      position: fixed; inset: 0; z-index: 1000;
-      background: var(--ion-background-color); color: var(--ion-text-color);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: 8px; padding: 32px 24px calc(32px + env(safe-area-inset-bottom));
+      position: fixed; inset: 0; z-index: 9500; background: var(--sh-bg); color: var(--sh-on-surface);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+      padding: calc(env(safe-area-inset-top, 0px) + 32px) 24px calc(32px + env(safe-area-inset-bottom, 0px));
     }
-    .topo { text-align: center; margin-bottom: 8px; }
-    .topo h1 { font-size: 1.4rem; font-weight: 800; margin: 12px 0 4px; letter-spacing: -0.01em; }
-    .topo p { color: var(--sh-muted); margin: 0; }
-
-    .pontos { display: flex; gap: 16px; margin-top: 16px; }
-    .pontos span { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--sh-muted); transition: all 0.15s; }
-    .pontos span.cheio { background: var(--ion-color-primary); border-color: var(--ion-color-primary); }
-    .pontos.erro span { border-color: var(--ion-color-danger); animation: tremer 0.3s; }
-    @keyframes tremer { 25% { transform: translateX(-5px) } 75% { transform: translateX(5px) } }
-    .aviso { color: var(--ion-color-danger); font-size: 0.85rem; min-height: 1.2em; margin: 4px 0 8px; }
-
-    .teclado { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: 100%; max-width: 300px; }
+    .topo { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; margin-bottom: 8px; }
+    .logo { width: 64px; height: 64px; border-radius: var(--sh-r-xl); background: var(--sh-brand); color: #fff;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(47, 107, 255, 0.25); margin-bottom: 4px; }
+    .logo svg { width: 34px; height: 34px; }
+    .pontos { display: flex; gap: 18px; margin-top: 16px; }
+    .pontos span { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--sh-outline); transition: all 150ms ease-out; }
+    .pontos span.cheio { background: var(--sh-primary); border-color: var(--sh-primary); }
+    .pontos.erro span { border-color: var(--sh-critical); animation: tremer 0.3s; }
+    @keyframes tremer { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+    .aviso { color: var(--sh-critical); min-height: 18px; margin: 4px 0 12px; }
+    .teclado { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 24px; justify-content: center; }
     .teclado button {
-      aspect-ratio: 1; border-radius: 50%; border: none; cursor: pointer;
-      background: var(--sh-surface); color: var(--ion-text-color);
-      font-size: 1.5rem; font-weight: 600; border: 1px solid var(--sh-border);
-      transition: background 0.1s; max-height: 72px; margin: 0 auto; width: 72px;
+      width: 76px; height: 76px; border-radius: 50%; border: 1px solid var(--sh-card-border); cursor: pointer;
+      background: var(--sh-card); color: var(--sh-on-surface); box-shadow: var(--sh-shadow);
+      font: 600 28px/1 var(--sh-f-display); transition: background 150ms ease-out, transform 150ms ease-out;
     }
-    .teclado button:active { background: var(--ion-color-primary); color: var(--ion-color-primary-contrast); }
-    .teclado button ion-icon { font-size: 1.5rem; }
-    .cancelar { margin-top: 20px; background: none; border: none; color: var(--ion-color-primary); font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    .teclado button:active { background: var(--sh-primary); color: var(--sh-on-primary); transform: scale(0.96); }
+    .teclado .tecla-acao { background: transparent; box-shadow: none; border-color: transparent; color: var(--sh-on-surface-var); }
+    .teclado .tecla-acao .ms { font-size: 26px; }
+    .cancelar { margin-top: 16px; }
   `],
 })
 export class BloqueioComponent {
