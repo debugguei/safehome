@@ -5,7 +5,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "www/browser",
   "rewrites": [
-    { "source": "/api/:caminho*", "destination": "https://SEU-BACKEND.discloud.app/api/:caminho*" },
+    { "source": "/api/:caminho*", "destination": "https://safehome.discloud.app/api/:caminho*" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "headers": [

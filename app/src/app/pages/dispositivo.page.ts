@@ -18,6 +18,7 @@ import { TopoComponent } from '../shared/topo.component';
         <app-topo></app-topo>
         <h1 class="t-hl">Dispositivo</h1>
 
+        <div class="sh-mural">
         <!-- Conexão -->
         <section class="sh-card" aria-label="Conexão">
           <div class="sh-entre">
@@ -142,6 +143,8 @@ import { TopoComponent } from '../shared/topo.component';
             <ion-toggle mode="ios" [checked]="safehome.modoDemo()" (ionChange)="alternarDemo($event)" aria-label="Modo demonstração"></ion-toggle>
           </div>
         </section>
+
+        </div>
 
         <p class="t-label-sm var rodape num">
           SafeHome {{ safehome.saude()?.versao ?? '' }}{{ safehome.saude()?.armazenamento?.tipo === 'postgres' ? ' · banco PostgreSQL' : '' }}

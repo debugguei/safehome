@@ -131,7 +131,8 @@ export class EmergenciaComponent {
     effect(() => {
       const criticosAgora = new Set(this.safehome.dispositivos().filter((d) => d.overall_state === 'CRITICO').map((d) => this.chave(d)));
       const atuais = this.ocultos();
-      const filtrado = new Set([...atuais].filter((k) => criticosAgora.has(k)));
+      // Na demonstração o "gás" volta a cada minuto: depois de ocultar uma vez, não reaparece.
+      const filtrado = new Set([...atuais].filter((k) => criticosAgora.has(k) || k.startsWith('demo:')));
       if (filtrado.size !== atuais.size) this.ocultos.set(filtrado);
     }, { allowSignalWrites: true });
   }

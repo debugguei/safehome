@@ -17,6 +17,8 @@ interface Alerta { id: string; estado: Estado; titulo: string; local: string; de
         <app-topo></app-topo>
         <h1 class="t-hl">Alertas</h1>
 
+        <div class="sh-duas">
+        <div class="sh-bloco">
         <!-- Alertas ativos -->
         <section class="sh-coluna" aria-label="Alertas ativos">
           @for (a of alertas(); track a.id) {
@@ -66,6 +68,8 @@ interface Alerta { id: string; estado: Estado; titulo: string; local: string; de
           }
         </section>
 
+        </div>
+        <div class="sh-bloco">
         <!-- Níveis -->
         <section class="sh-coluna" aria-label="Explicação dos níveis">
           <h2 class="t-title">Níveis de monitoramento</h2>
@@ -82,6 +86,8 @@ interface Alerta { id: string; estado: Estado; titulo: string; local: string; de
             }
           </div>
         </section>
+        </div>
+        </div>
       </div>
     </ion-content>
   `,

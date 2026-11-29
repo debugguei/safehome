@@ -39,6 +39,7 @@ const VAZIO: Record<Filtro, { titulo: string; texto: string }> = {
         @for (g of grupos(); track g.dia) {
           <section class="sh-coluna">
             <h2 class="t-label var">{{ g.dia }}</h2>
+            <div class="sh-grade g2">
             @for (i of g.itens; track i.e.sequencia) {
               <article class="sh-card sm evento">
                 <div class="sh-entre">
@@ -60,6 +61,7 @@ const VAZIO: Record<Filtro, { titulo: string; texto: string }> = {
                 <p class="t-body var">{{ i.descricao }}</p>
               </article>
             }
+            </div>
           </section>
         } @empty {
           <section class="sh-card vazio" aria-label="Nenhum evento">

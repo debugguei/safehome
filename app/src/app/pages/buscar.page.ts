@@ -34,6 +34,7 @@ import { SafeHomeService } from '../services/safehome.service';
 
         <section class="sh-coluna" aria-label="Dispositivos encontrados">
           <h2 class="t-label var">{{ encontrados().length ? 'Encontrados agora' : 'Nenhum encontrado ainda' }}</h2>
+          <div class="sh-grade g2">
           @for (d of encontrados(); track d.id) {
             <article class="sh-card sm item" [class]="'sh-card sm item est-' + (d.online ? 'TESTE' : 'SEM_CONEXAO')">
               <div class="sh-linha-flex g12 min0">
@@ -48,6 +49,7 @@ import { SafeHomeService } from '../services/safehome.service';
               </button>
             </article>
           }
+          </div>
           @if (!encontrados().length || !procurando()) {
             <div class="sh-card sm dica">
               <span class="ms var">tips_and_updates</span>

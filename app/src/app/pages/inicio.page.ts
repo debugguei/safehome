@@ -71,7 +71,7 @@ interface Grafico { linha: string; area: string; ultimo: { x: number; y: number 
         }
 
         <!-- Cartões dos sensores -->
-        <section class="sh-coluna" aria-label="Leituras dos sensores">
+        <section class="sh-grade g3" aria-label="Leituras dos sensores">
           @for (c of cartoes(); track c.nome) {
             <article [class]="'sh-card est-' + c.estado">
               <header class="sh-entre">
@@ -106,14 +106,16 @@ interface Grafico { linha: string; area: string; ultimo: { x: number; y: number 
               }
             </div>
             <div>
-              <svg [attr.viewBox]="'0 0 ' + LARG + ' ' + ALT" class="grafico" role="img"
+              <svg [attr.viewBox]="'0 0 ' + LARG + ' ' + ALT" preserveAspectRatio="none" class="grafico" role="img"
                    [attr.aria-label]="'Gráfico de ' + SENSORES[sensorGrafico()].nome + ' com linha tracejada no limite ' + g.limiar">
-                <line x1="0" [attr.y1]="g.yLimite" [attr.x2]="LARG" [attr.y2]="g.yLimite" class="l-limite" stroke-width="1.5" stroke-dasharray="5 4"></line>
-                <line x1="0" y1="62" [attr.x2]="LARG" y2="62" class="l-grade" stroke-width="1"></line>
-                <line x1="0" y1="102" [attr.x2]="LARG" y2="102" class="l-grade" stroke-width="1"></line>
+                <line x1="0" [attr.y1]="g.yLimite" [attr.x2]="LARG" [attr.y2]="g.yLimite" class="l-limite" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"></line>
+                <line x1="0" y1="62" [attr.x2]="LARG" y2="62" class="l-grade" stroke-width="1" vector-effect="non-scaling-stroke"></line>
+                <line x1="0" y1="102" [attr.x2]="LARG" y2="102" class="l-grade" stroke-width="1" vector-effect="non-scaling-stroke"></line>
                 <path [attr.d]="g.area" class="area"></path>
-                <path [attr.d]="g.linha" fill="none" class="linha" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"></path>
-                <circle [attr.cx]="g.ultimo.x" [attr.cy]="g.ultimo.y" r="4" class="ponta" stroke-width="2"></circle>
+                <path [attr.d]="g.linha" fill="none" class="linha" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>
+                <!-- ponto final: linhas de comprimento zero com ponta redonda continuam redondas mesmo esticando o gráfico -->
+                <line [attr.x1]="g.ultimo.x" [attr.y1]="g.ultimo.y" [attr.x2]="g.ultimo.x" [attr.y2]="g.ultimo.y" class="ponta-borda" stroke-width="12" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>
+                <line [attr.x1]="g.ultimo.x" [attr.y1]="g.ultimo.y" [attr.x2]="g.ultimo.x" [attr.y2]="g.ultimo.y" class="ponta" stroke-width="8" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>
               </svg>
               <div class="eixo t-mono var num">
                 @for (r of g.rotulos; track $index) { <span>{{ r }}</span> }
@@ -148,11 +150,12 @@ interface Grafico { linha: string; area: string; ultimo: { x: number; y: number 
     .limite { color: var(--sh-critical); }
     .sh-seg.mini button { padding: 6px 4px; font-size: 12px; }
     .grafico { width: 100%; height: 128px; overflow: visible; display: block; }
+    @media (min-width: 900px) { .grafico { height: 180px; } }
     .l-limite { stroke: var(--sh-critical); }
     .l-grade { stroke: var(--sh-hairline); }
     .area { fill: color-mix(in srgb, var(--sh-brand) 10%, transparent); }
     .linha { stroke: var(--sh-brand); }
-    .ponta { fill: var(--sh-brand); stroke: var(--sh-card); }
+    .ponta { stroke: var(--sh-brand); } .ponta-borda { stroke: var(--sh-card); }
     .eixo { display: flex; justify-content: space-between; padding-top: 4px; }
     .centro { display: flex; justify-content: center; padding-bottom: 8px; }
     .aviso { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 999px; background: var(--sh-surface-mid); }
@@ -225,6 +228,7 @@ export class InicioPage {
     const l = this.safehome.leituras();
     if (l.length < 2) return '';
     const seg = (Date.parse(l[0].recebido_em) - Date.parse(l[l.length - 1].recebido_em)) / 1000;
+    if (seg >= 7200) return `Últimas ${Math.round(seg / 3600)} horas`;
     return seg >= 90 ? `Últimos ${Math.round(seg / 60)} minutos` : `Últimos ${Math.round(seg)} segundos`;
   });
 
@@ -245,6 +249,7 @@ export class InicioPage {
     const seg = (Date.parse(leituras[leituras.length - 1].recebido_em) - Date.parse(leituras[0].recebido_em)) / 1000;
     const rotulos = [3, 2, 1].map((k) => {
       const s = (seg * k) / 3;
+      if (s >= 7200) return `-${(s / 3600).toFixed(1).replace('.', ',').replace(',0', '')} h`;
       return s >= 90 ? `-${Math.round(s / 60)} min` : `-${Math.round(s)} s`;
     });
     return { linha, area, ultimo: pts[pts.length - 1], rotulos: [...rotulos, 'Agora'], limiar, yLimite };
