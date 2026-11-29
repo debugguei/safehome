@@ -1,9 +1,27 @@
+# Dependências e builds (recriados com npm install / npm run build)
 node_modules/
 www/
-backend/data/
+.angular/
 app/android/
 deploy/
-backend/.env
-backend/.env.producao
+
+# Dados locais do servidor (contas e leituras de teste)
+backend/data/
+
+# Segredos: senha do banco, tokens, certificados
+.env
+.env.*
+!.env.exemplo
 *.pem
-.angular/
+*.key
+
+# Vercel / Capacitor (gerados)
+.vercel/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
