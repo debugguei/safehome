@@ -12,9 +12,9 @@ Projeto da disciplina de **Computação Móvel e Embarcada** (ESEG – Faculdade
 
 | | |
 |---|---|
-| 🌐 **Site (app no navegador)** | **https://safehome.discloud.app** |
+| 🌐 **Site (app no navegador)** | **https://safehome.discloud.dev** |
 | 📱 **APK Android** | GitHub → aba **Actions** → execução mais recente de **Gerar APK** → *Artifacts* → `SafeHome-apk` |
-| 🩺 **Servidor no ar?** | https://safehome.discloud.app/api/v1/health (deve mostrar `"status":"OK"` e `"tipo":"postgres"`) |
+| 🩺 **Servidor no ar?** | https://safehome.discloud.dev/api/v1/health (deve mostrar `"status":"OK"` e `"tipo":"postgres"`) |
 | 🔌 **Infraestrutura** | Backend e site na **Discloud** · Banco **PostgreSQL** no **Neon** |
 
 ---
@@ -22,7 +22,7 @@ Projeto da disciplina de **Computação Móvel e Embarcada** (ESEG – Faculdade
 ## 1. Visão geral
 
 Um ESP32 instalado numa maquete de cozinha lê três sensores de gás. Ele aciona um **alarme local**
-(LEDs e sirene) e envia as leituras pela internet para um **servidor na nuvem**. O servidor guarda contas
+(LED vermelho piscando) e envia as leituras pela internet para um **servidor na nuvem**. O servidor guarda contas
 e histórico num banco **PostgreSQL** e entrega os dados ao **aplicativo Ionic**, que roda no navegador
 e como APK Android.
 
@@ -46,7 +46,7 @@ Nada precisa ser instalado no computador da sala: o sistema já está publicado 
 
 ### Pelo navegador (mais simples)
 
-1. Abra **https://safehome.discloud.app** no celular ou no computador (qualquer rede com internet).
+1. Abra **https://safehome.discloud.dev** no celular ou no computador (qualquer rede com internet).
 2. Entre com a conta de demonstração que o grupo fornece na apresentação.
    Novas contas exigem um código de convite, por segurança.
 3. A tela **Início** mostra o estado da cozinha da maquete e as leituras dos sensores, atualizadas a cada 3 s.
@@ -71,7 +71,7 @@ Nada precisa ser instalado no computador da sala: o sistema já está publicado 
 | Passo | O que fazer | O que acontece |
 |---|---|---|
 | 1 | Abrir o site/APK | Estado **Normal**, três sensores e gráfico ao vivo |
-| 2 | Apertar o **botão físico** do ESP32 | Sirene e LED vermelho na maquete; no app, a **tela de emergência** abre em segundos |
+| 2 | Apertar o **botão físico** do ESP32 | LED vermelho pisca na maquete; no app, a **tela de emergência** abre em segundos |
 | 3 | Em **Alertas → Testar alarme** | O app manda o servidor disparar o teste; contagem regressiva de 12 s |
 | 4 | Abrir **Histórico** | As mudanças de estado ficam registradas no banco (Neon), com data e hora |
 | 5 | Tirar o ESP32 da tomada | Depois de 15 s o app mostra **Sem conexão**; o alarme local não depende da nuvem |
@@ -87,7 +87,7 @@ Nada precisa ser instalado no computador da sala: o sistema já está publicado 
 flowchart LR
   subgraph Maquete["Maquete (cozinha)"]
     S["MQ-2 · MQ-5 · MQ-6"] --> E["ESP32"]
-    E --> A["LEDs + sirene<br/>(alarme local)"]
+    E --> A["LEDs<br/>(alarme local)"]
     B["Botão de teste"] --> E
   end
 
@@ -104,7 +104,7 @@ flowchart LR
 ### Fluxo de uma leitura
 
 1. O ESP32 lê os três sensores (ADC de 12 bits, 0–4095) e classifica cada um localmente.
-   Acima do limite, liga a sirene e o LED vermelho na hora.
+   Acima do limite, o LED vermelho começa a piscar na hora.
 2. A cada 3 s, envia `POST /api/gas` com os valores, o identificador da placa, a força do sinal
    e o nome da rede Wi-Fi, autenticado pelo cabeçalho `X-Device-Token`.
 3. O backend valida a leitura, atualiza o estado do sensor na memória e, se o estado mudou
@@ -119,7 +119,7 @@ flowchart LR
 |---|---|---|
 | **Normal** | Todas as leituras abaixo de 80% do limite | LED verde |
 | **Atenção** | Alguma leitura a partir de 80% do limite | LED amarelo, alerta no app |
-| **Crítico** | Alguma leitura igual ou acima do limite | LED vermelho, sirene, tela de emergência no app |
+| **Crítico** | Alguma leitura igual ou acima do limite | LED vermelho piscando, tela de emergência no app |
 | **Sem conexão** | Nenhuma leitura há mais de 15 s | App avisa; o alarme local continua ativo |
 
 Os limites são **provisórios** (1500 contagens de ADC por sensor), pendentes de calibração em ar limpo.
@@ -138,7 +138,7 @@ flowchart LR
   E["ESP32"] -- HTTPS --> D
   A["Site / APK"] -- HTTPS --> D
   subgraph Discloud
-    D["Backend Node.js<br/>+ site Ionic<br/>safehome.discloud.app"]
+    D["Backend Node.js<br/>+ site Ionic<br/>safehome.discloud.dev"]
   end
   subgraph Neon
     N[("PostgreSQL")]
@@ -149,11 +149,11 @@ flowchart LR
 ### Discloud: hospedagem do backend e do site
 
 - Roda o `server.js` 24 horas por dia. Ele recebe as leituras do ESP32, faz o login e serve o app Ionic
-  compilado **no mesmo endereço**: `https://safehome.discloud.app`. Por ser a mesma origem, não há CORS
+  compilado **no mesmo endereço**: `https://safehome.discloud.dev`. Por ser a mesma origem, não há CORS
   entre site e API.
 - Configuração no `discloud.config`: `TYPE=site`, `ID=safehome` (subdomínio), `MAIN=server.js`, `RAM=512`.
   A Discloud exige a porta **8080** em `0.0.0.0`.
-- **HTTPS** automático no subdomínio `.discloud.app`. O ESP32 envia por `https://` com `WiFiClientSecure`.
+- **HTTPS** automático no subdomínio `.discloud.dev`. O ESP32 envia por `https://` com `WiFiClientSecure`.
 - **Deploy:** `npm run empacotar -- safehome` (pasta `backend`) gera `deploy/safehome-discloud.zip`
   com backend, site compilado, `discloud.config` e as variáveis de ambiente. Esse zip é enviado pelo painel da Discloud.
 - Segredos (URL do banco, token do ESP32, credenciais do administrador) ficam no `.env.producao`,
@@ -187,9 +187,8 @@ O mesmo backend roda no computador sem banco nenhum: sem `DATABASE_URL`, os dado
 | MQ-6 | GLP (gás de cozinha) | GPIO 35 (ADC1) |
 | LED verde | Normal | GPIO 25 |
 | LED amarelo | Atenção / sem servidor (piscando = modo configuração) | GPIO 26 |
-| LED vermelho | Crítico | GPIO 27 |
-| Buzzer ativo | Sirene local | GPIO 33 |
-| Botão (para o GND) | Toque: teste da sirene · 5 s: configurar Wi-Fi | GPIO 4 (pull-up interno) |
+| LED vermelho | Crítico (pisca durante o alarme) | GPIO 27 |
+| Botão (para o GND) | Toque: teste do alarme · 5 s: configurar Wi-Fi | GPIO 4 (pull-up interno) |
 
 Os sensores usam pinos do **ADC1**, que continua funcionando com o Wi-Fi ligado. O ADC2 do ESP32 fica
 indisponível enquanto o Wi-Fi está ativo. Alimentação: fonte USB de 5 V com pelo menos 1 A, por causa
@@ -202,15 +201,15 @@ do aquecedor interno dos três sensores MQ.
 ## 6. Firmware (`firmware/SafeHome_ESP32/`)
 
 - **Laço não bloqueante:** leitura dos sensores, alarme, rede e botão no mesmo `loop()`, sem `delay` longos.
-  A sirene é intermitente e calculada pelo tempo (`millis()`), sem travar o restante.
-- **Alarme local independente:** a decisão de ligar a sirene é tomada no próprio ESP32, antes de qualquer envio.
+  O LED vermelho pisca por tempo (`millis()`), sem travar o restante.
+- **Alarme local independente:** a decisão de acionar o alarme é tomada no próprio ESP32, antes de qualquer envio.
 - **Wi-Fi sem depender do PC (portal cativo):** sem rede configurada (ou se a rede salva não aparecer em 20 s),
   o ESP32 cria a rede `SafeHome-XXXX` (os 4 últimos dígitos do MAC). Pelo celular, uma página permite
   escolher o Wi-Fi e informar o endereço do servidor, o nome do sensor e o token. Tudo fica salvo na
   memória não volátil (NVS) e sobrevive a desligamentos. Implementado com `WebServer`, `DNSServer` e `Preferences`.
 - **Reconexão automática:** com o portal aberto, continua tentando a rede salva; quando ela volta, o portal fecha.
 - **HTTPS:** envia por `https://` com `WiFiClientSecure`.
-- **Botão de teste:** um toque dispara a sirene por 4 s e avisa o servidor (`POST /api/gas/teste`),
+- **Botão de teste:** um toque faz o LED vermelho piscar por 4 s e avisa o servidor (`POST /api/gas/teste`),
   que acende o alerta no app. Segurar por 5 s reabre o portal de configuração.
 
 No simulador **Wokwi** o portal não funciona; basta definir `WIFI_SSID_PADRAO = "Wokwi-GUEST"` e o endereço do servidor no código.
@@ -313,7 +312,7 @@ e até três no computador. Tem tema claro e escuro. A interface foi desenhada n
 | **Login / Criar conta** | Acesso com e-mail e senha; código de convite quando exigido; modo demonstração |
 | **Início** | Estado geral da casa, seletor de ambientes, cartões dos três sensores e gráfico das últimas leituras |
 | **Histórico** | Mudanças de estado agrupadas por dia, com filtros (Todos / Críticos / Atenção) |
-| **Alertas** | Alertas ativos, botão "Testar alarme" (sirene por 12 s) e explicação dos níveis |
+| **Alertas** | Alertas ativos, botão "Testar alarme" (alerta simulado por 12 s) e explicação dos níveis |
 | **Dispositivo** | Conexão e rede do ESP32, sensores (renomear), tema, conta, PIN, notificações e modo demonstração |
 | **Administração** (só admin) | Contas cadastradas: redefinir senha, promover a administrador, remover |
 | **Buscar no Wi-Fi** | ESP32s que estão enviando leituras, com rede e qualidade do sinal |
@@ -378,7 +377,7 @@ que só funcionava na mesma rede Wi-Fi. Esta versão:
 | Usuários | Nenhum | Contas com login e convite |
 | Sensores | MQ-2 e MQ-6 | MQ-2, MQ-5 e MQ-6, vários ESP32 por conta |
 | Configuração do Wi-Fi | No código, gravada pelo PC | Pelo celular (portal cativo) |
-| Alarme | LEDs | LEDs + sirene + botão de teste + tela de emergência |
+| Alarme | LEDs | LEDs + botão de teste + tela de emergência no app |
 
 ---
 

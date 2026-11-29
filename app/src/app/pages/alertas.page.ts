@@ -47,22 +47,22 @@ interface Alerta { id: string; estado: Estado; titulo: string; local: string; de
           }
         </section>
 
-        <!-- Teste da sirene -->
-        <section class="sh-card" aria-label="Teste de sirene">
+        <!-- Teste do alarme -->
+        <section class="sh-card" aria-label="Teste do alarme">
           <div class="sh-coluna-sm">
-            <h2 class="t-title">Sirene do dispositivo</h2>
+            <h2 class="t-title">Alarme do dispositivo</h2>
             <p class="t-body var">
-              Dispara o alarme sonoro por {{ segundosTeste }} segundos para verificar o funcionamento.
+              Simula um alerta crítico por {{ segundosTeste }} segundos: o app abre a tela de emergência e o alerta aparece para todos.
               @if (alvo(); as n) { <br>Sensor: <b>{{ n }}</b> }
             </p>
           </div>
           <button type="button" class="sh-btn grande" [disabled]="restante() > 0 || enviando() || !alvo()" (click)="testar()">
-            <span class="ms">campaign</span>
+            <span class="ms">notifications_active</span>
             <span class="num">{{ restante() > 0 ? 'Testando (' + restante() + ' s)' : enviando() ? 'Enviando…' : 'Testar alarme' }}</span>
           </button>
           @if (restante() > 0) {
             <div class="tocando est-CRITICO">
-              <span class="t-label">Sirene tocando</span>
+              <span class="t-label">Teste em andamento</span>
               <span class="t-hm num">{{ restante() }} s</span>
             </div>
           }
@@ -126,8 +126,8 @@ export class AlertasPage {
         const inicio = eventos.find((e) => (e.device_id ?? d.device_id) === d.device_id && e.para === d.overall_state);
         const desde = inicio ? tempoRelativo(inicio.em, agora) : '';
         if (d.teste) {
-          return { id: d.device_id, estado, titulo: 'Teste de alarme', local: d.nome, desde, icone: 'campaign',
-            texto: 'A sirene está tocando para teste. Nenhum gás foi detectado.' };
+          return { id: d.device_id, estado, titulo: 'Teste de alarme', local: d.nome, desde, icone: 'notifications_active',
+            texto: 'Este é um teste do alarme. Nenhum gás foi detectado.' };
         }
         const p = piorSensor(d.sensores);
         const sensor = p ? SENSORES[p.nome].nome : '';

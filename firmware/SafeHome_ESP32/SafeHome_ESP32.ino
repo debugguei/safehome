@@ -15,7 +15,7 @@
 //  do servidor. Fica salvo na memória do ESP32 (NVS) e sobrevive a desligar da tomada.
 //
 //  Para reabrir a configuração depois: segure o botão de teste por 5 segundos.
-//  O alarme local (LEDs + sirene) continua funcionando o tempo todo, inclusive no portal.
+//  O alarme local (LED vermelho piscando) continua funcionando o tempo todo, inclusive no portal.
 // =====================================================================================
 
 // ---- Padrões de fábrica (só usados se nada foi salvo pelo portal) ----
@@ -36,9 +36,7 @@ const int PIN_MQ6 = 35; // GLP
 
 const int PIN_LED_VERDE    = 25; // Normal
 const int PIN_LED_AMARELO  = 26; // Atenção / sem Wi-Fi / sem servidor (piscando = modo configuração)
-const int PIN_LED_VERMELHO = 27; // Crítico
-
-const int PIN_BUZZER = 33;       // sirene local (buzzer ativo: HIGH liga)
+const int PIN_LED_VERMELHO = 27; // Crítico (pisca durante o alarme)
 const int PIN_BOTAO_TESTE = 4;   // botão de teste (ligar ao GND; usa pull-up interno)
 
 // ===================== Limites (provisórios: calibrar em ar limpo) =====================
@@ -49,7 +47,7 @@ const float FRACAO_ATENCAO = 0.8;
 
 const unsigned long INTERVALO_ENVIO_MS      = 3000;
 const unsigned long INTERVALO_RECONEXAO_MS  = 10000;
-const unsigned long DURACAO_TESTE_MS        = 4000;   // teste local pelo botão
+const unsigned long DURACAO_TESTE_MS        = 4000;   // teste local pelo botão (LED vermelho piscando)
 const unsigned long ESPERA_WIFI_BOOT_MS     = 20000;  // sem conectar nesse tempo -> abre o portal
 const unsigned long SEGURAR_PORTAL_MS       = 5000;   // segurar o botão -> abre o portal
 const unsigned long PORTAL_MINIMO_MS        = 180000; // portal fica aberto pelo menos 3 min
@@ -126,18 +124,16 @@ bool idValido(const String& id) {
   return true;
 }
 
-// ===================== LEDs e sirene =====================
+// ===================== LEDs =====================
 void setLeds(bool verde, bool amarelo, bool vermelho) {
   digitalWrite(PIN_LED_VERDE, verde ? HIGH : LOW);
   digitalWrite(PIN_LED_AMARELO, amarelo ? HIGH : LOW);
   digitalWrite(PIN_LED_VERMELHO, vermelho ? HIGH : LOW);
 }
 
-// Sirene intermitente baseada no tempo (não trava o loop).
-void atualizarBuzzer(bool ligado) {
-  if (!ligado) { digitalWrite(PIN_BUZZER, LOW); return; }
-  bool fase = (millis() % 700) < 400; // ~400ms ligado, ~300ms desligado
-  digitalWrite(PIN_BUZZER, fase ? HIGH : LOW);
+// Alarme visual: LED vermelho piscando rápido, calculado pelo tempo (não trava o loop).
+bool faseAlarme() {
+  return (millis() % 500) < 300; // ~300 ms aceso, ~200 ms apagado
 }
 
 // ===================== HTTP para o servidor =====================
@@ -423,9 +419,7 @@ void setup() {
   pinMode(PIN_LED_VERDE, OUTPUT);
   pinMode(PIN_LED_AMARELO, OUTPUT);
   pinMode(PIN_LED_VERMELHO, OUTPUT);
-  pinMode(PIN_BUZZER, OUTPUT);
   pinMode(PIN_BOTAO_TESTE, INPUT_PULLUP);
-  digitalWrite(PIN_BUZZER, LOW);
   setLeds(false, true, false);
 
   carregarConfig();
@@ -455,7 +449,7 @@ void loop() {
       botaoPressionadoEm = agora;
       portalPeloBotao = false;
       testeLocalAte = agora + DURACAO_TESTE_MS;
-      Serial.println("Botão de teste: sirene + LEDs");
+      Serial.println("Botão de teste: LED vermelho piscando");
       avisarAutoteste();
     }
     botaoAnterior = botao;
@@ -501,9 +495,8 @@ void loop() {
 
   // ---- Alarme LOCAL (independe de rede/app) ----
   bool alarme = critico || emTesteLocal;
-  atualizarBuzzer(alarme);
   if (alarme) {
-    setLeds(false, false, true);
+    setLeds(false, false, faseAlarme());
   } else if (portalAtivo && !wifiConectado) {
     setLeds(false, (agora / 400) % 2, false);  // amarelo piscando = esperando configuração
   } else if (atencao || falhaServidor) {

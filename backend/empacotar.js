@@ -67,6 +67,6 @@ try {
 } catch (_) {
   console.log(`\n  ✔ Pasta pronta: ${path.relative(RAIZ, PASTA)} (não consegui zipar; compacte o CONTEÚDO dessa pasta)`);
 }
-console.log(`  Endereço depois do upload: https://${subdominio}.discloud.app`);
+console.log(`  Endereço depois do upload: https://${subdominio}.discloud.dev`);
 for (const a of avisos) console.log(`  ⚠ ${a}`);
 console.log('');

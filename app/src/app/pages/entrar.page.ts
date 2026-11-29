@@ -38,7 +38,7 @@ type Aba = 'entrar' | 'criar';
             <label class="sh-campo">
               <span>Endereço do servidor</span>
               <input class="sh-input mono" inputmode="url" autocapitalize="off" autocomplete="url" spellcheck="false"
-                     placeholder="https://safehome.discloud.app" [value]="servidor()" (input)="servidor.set(valor($event))"
+                     placeholder="https://safehome.discloud.dev" [value]="servidor()" (input)="servidor.set(valor($event))"
                      (change)="carregarConfig()">
             </label>
           }

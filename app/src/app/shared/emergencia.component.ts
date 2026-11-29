@@ -19,10 +19,10 @@ import { SafeHomeService } from '../services/safehome.service';
         </header>
 
         <main class="meio">
-          <div class="circulo"><span class="ms fill">{{ d.teste ? 'campaign' : 'warning' }}</span></div>
+          <div class="circulo"><span class="ms fill">{{ d.teste ? 'notifications_active' : 'warning' }}</span></div>
           <div class="textos">
             <h1 id="emerg-titulo" class="t-display">{{ d.teste ? 'Teste de alarme' : 'Gás detectado!' }}</h1>
-            <p class="t-title">{{ d.teste ? 'A sirene está tocando para teste. Nenhum gás foi detectado.' : 'Nível de gás acima do limite de segurança' }}</p>
+            <p class="t-title">{{ d.teste ? 'Este é um teste do alarme. Nenhum gás foi detectado.' : 'Nível de gás acima do limite de segurança' }}</p>
             <p class="t-body num">Atualizado {{ atualizado() }}</p>
           </div>
 

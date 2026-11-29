@@ -69,7 +69,7 @@ export const ESTADOS: Record<Estado, InfoEstado> = {
   },
   CRITICO: {
     rotulo: 'Gás detectado!', curto: 'Crítico', cor: 'danger', icone: 'warning',
-    descricao: 'Acima do limite. Dispara a sirene local e a tela de emergência.',
+    descricao: 'Acima do limite. Pisca o LED vermelho do sensor e abre a tela de emergência.',
   },
   SEM_CONEXAO: {
     rotulo: 'Sem conexão', curto: 'Offline', cor: 'medium', icone: 'wifi_off',

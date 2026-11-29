@@ -120,7 +120,7 @@ export class HistoricoPage {
   private item(e: Evento, nomes: Map<string, string>): Item {
     const hora = new Date(e.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const local = (e.device_id && nomes.get(e.device_id)) || e.nome || 'Sensor';
-    if (e.teste) return { e, hora, local, etiqueta: 'Teste', teste: true, descricao: 'Sirene do alarme (teste manual)' };
+    if (e.teste) return { e, hora, local, etiqueta: 'Teste', teste: true, descricao: 'Teste do alarme (manual)' };
     if (e.para === 'SEM_CONEXAO') return { e, hora, local, etiqueta: null, teste: false, descricao: 'O sensor parou de enviar leituras.' };
     const p = piorSensor(e.sensores);
     if (!p) return { e, hora, local, etiqueta: null, teste: false, descricao: e.de ? 'Mudança de estado' : 'Primeira leitura recebida' };
