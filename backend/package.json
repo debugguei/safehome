@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "simular": "node simulador.js",
-    "test": "node --test test/servidor.test.js",
+    "test": "node --test test/servidor.test.js test/admin.test.js",
     "empacotar": "node empacotar.js"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { AlertController, IonContent, IonToggle, ToastController, ToggleCustomEvent } from '@ionic/angular/standalone';
-import { qualidadeSinal } from '../models/safehome.models';
+import { ActionSheetController, AlertController, IonContent, IonToggle, ToastController, ToggleCustomEvent } from '@ionic/angular/standalone';
+import { UsuarioAdmin, qualidadeSinal } from '../models/safehome.models';
 import { SafeHomeService, ehApp } from '../services/safehome.service';
 import { SessaoService } from '../core/sessao.service';
 import { Tema, ThemeService } from '../core/theme.service';
@@ -144,6 +144,33 @@ import { TopoComponent } from '../shared/topo.component';
           </div>
         </section>
 
+        <!-- Administração: só aparece para contas de administrador -->
+        @if (ehAdmin()) {
+          <section class="sh-card" aria-label="Administração">
+            <div class="sh-entre">
+              <h2 class="t-title">Administração</h2>
+              <span class="sh-badge t-label-sm est-TESTE"><span class="ms icone-pequeno">shield_person</span>Admin</span>
+            </div>
+            <p class="t-label-sm var">Contas com acesso a este SafeHome. Toque numa conta para redefinir a senha, mudar a permissão ou remover.</p>
+            @if (erroAdmin(); as m) { <div class="sh-erro"><span class="ms">error</span>{{ m }}</div> }
+            @for (u of usuarios(); track u.id; let ultimo = $last) {
+              <button type="button" class="sh-item clicavel" (click)="acoesUsuario(u)">
+                <div class="sh-linha-flex g12 min0">
+                  <div class="avatar pequeno">{{ iniciaisDe(u.nome) }}</div>
+                  <div class="sh-coluna-sm min0">
+                    <span class="t-body elip">{{ u.nome }}@if (u.id === sessao.usuario()?.id) { <span class="var"> (você)</span> }</span>
+                    <span class="t-label-sm var elip">{{ u.email }}</span>
+                  </div>
+                </div>
+                @if (u.admin) { <span class="sh-badge sm t-label-sm est-TESTE">Admin</span> } @else { <span class="ms var">more_vert</span> }
+              </button>
+              @if (!ultimo) { <div class="sh-divisor"></div> }
+            } @empty {
+              <p class="t-body var">{{ carregandoAdmin() ? 'Carregando contas…' : 'Nenhuma conta.' }}</p>
+            }
+            <button type="button" class="sh-btn contorno" (click)="carregarUsuarios()"><span class="ms">refresh</span>Atualizar lista</button>
+          </section>
+        }
         </div>
 
         <p class="t-label-sm var rodape num">
@@ -159,6 +186,8 @@ import { TopoComponent } from '../shared/topo.component';
     .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--sh-secondary-c); color: var(--sh-on-secondary-c);
       display: flex; align-items: center; justify-content: center; font: 600 15px var(--sh-f-display); flex-shrink: 0; }
     .sair { color: var(--sh-critical); }
+    .avatar.pequeno { width: 34px; height: 34px; font-size: 13px; }
+    .icone-pequeno { font-size: 14px; }
     .rodape { text-align: center; }
     .sh-card > h2.t-title { margin-top: 4px; }
   `],
@@ -171,6 +200,12 @@ export class DispositivoPage {
   readonly router = inject(Router);
   private readonly toast = inject(ToastController);
   private readonly alerta = inject(AlertController);
+  private readonly acoes = inject(ActionSheetController);
+
+  readonly ehAdmin = computed(() => Boolean(this.sessao.usuario()?.admin) && !this.safehome.modoDemo());
+  readonly usuarios = signal<UsuarioAdmin[]>([]);
+  readonly carregandoAdmin = signal(false);
+  readonly erroAdmin = signal<string | null>(null);
 
   readonly temas: { id: Tema; rotulo: string }[] = [
     { id: 'system', rotulo: 'Sistema' }, { id: 'light', rotulo: 'Claro' }, { id: 'dark', rotulo: 'Escuro' },
@@ -195,6 +230,78 @@ export class DispositivoPage {
     const n = this.sessao.usuario()?.nome ?? '';
     return n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
   });
+
+  constructor() {
+    effect(() => { if (this.ehAdmin()) void this.carregarUsuarios(); }, { allowSignalWrites: true });
+  }
+
+  iniciaisDe(nome: string): string {
+    return nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+  }
+
+  async carregarUsuarios(): Promise<void> {
+    this.carregandoAdmin.set(true); this.erroAdmin.set(null);
+    try { this.usuarios.set(await this.safehome.listarUsuarios()); }
+    catch (err) { this.erroAdmin.set(err instanceof Error ? err.message : 'Não foi possível carregar as contas.'); }
+    finally { this.carregandoAdmin.set(false); }
+  }
+
+  async acoesUsuario(u: UsuarioAdmin): Promise<void> {
+    const eu = u.id === this.sessao.usuario()?.id;
+    if (eu) { await this.mostrar('Esta é a sua conta. Para trocar a sua senha, use "Trocar senha" em Conta.', 'success'); return; }
+    const folha = await this.acoes.create({
+      header: u.nome,
+      subHeader: u.email,
+      buttons: [
+        { text: 'Redefinir senha', icon: undefined, handler: () => { void this.redefinirSenhaDe(u); } },
+        { text: u.admin ? 'Tirar acesso de administrador' : 'Tornar administrador', handler: () => { void this.alternarAdmin(u); } },
+        { text: 'Remover conta', role: 'destructive', handler: () => { void this.removerConta(u); } },
+        { text: 'Cancelar', role: 'cancel' },
+      ],
+    });
+    await folha.present();
+  }
+
+  private async redefinirSenhaDe(u: UsuarioAdmin): Promise<void> {
+    const conf = await this.alerta.create({
+      header: 'Redefinir senha?',
+      message: `${u.nome} vai sair de todos os aparelhos e precisará entrar com uma senha temporária.`,
+      buttons: [{ text: 'Cancelar', role: 'cancel' }, { text: 'Redefinir', role: 'confirm' }],
+    });
+    await conf.present();
+    if ((await conf.onDidDismiss()).role !== 'confirm') return;
+    try {
+      const senha = await this.safehome.redefinirSenhaDe(u.id);
+      const al = await this.alerta.create({
+        header: 'Senha temporária',
+        subHeader: u.email,
+        message: `Passe esta senha para ${u.nome} e peça para trocar depois de entrar: ${senha}`,
+        inputs: [{ name: 'senha', type: 'text', value: senha, attributes: { readonly: true } }],
+        buttons: [{ text: 'Copiar', handler: () => { void navigator.clipboard?.writeText(senha); return false; } }, { text: 'Fechar', role: 'cancel' }],
+      });
+      await al.present();
+    } catch (err) { await this.mostrar(err instanceof Error ? err.message : 'Falha ao redefinir', 'danger'); }
+  }
+
+  private async alternarAdmin(u: UsuarioAdmin): Promise<void> {
+    try {
+      await this.safehome.definirAdminDe(u.id, !u.admin);
+      await this.mostrar(u.admin ? `${u.nome} não é mais administrador.` : `${u.nome} agora é administrador.`, 'success');
+      await this.carregarUsuarios();
+    } catch (err) { await this.mostrar(err instanceof Error ? err.message : 'Falha ao alterar', 'danger'); }
+  }
+
+  private async removerConta(u: UsuarioAdmin): Promise<void> {
+    const conf = await this.alerta.create({
+      header: 'Remover conta?',
+      message: `A conta de ${u.nome} (${u.email}) será apagada e não poderá ser recuperada. Os sensores e o histórico continuam.`,
+      buttons: [{ text: 'Cancelar', role: 'cancel' }, { text: 'Remover', role: 'destructive' }],
+    });
+    await conf.present();
+    if ((await conf.onDidDismiss()).role !== 'destructive') return;
+    try { await this.safehome.removerUsuario(u.id); await this.mostrar('Conta removida.', 'success'); await this.carregarUsuarios(); }
+    catch (err) { await this.mostrar(err instanceof Error ? err.message : 'Falha ao remover', 'danger'); }
+  }
 
   mudarRascunho(e: Event): void { this.rascunho.set((e.target as HTMLInputElement).value); this.erroForm.set(null); }
 

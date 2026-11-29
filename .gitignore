@@ -25,3 +25,6 @@ desktop.ini
 .vscode/
 .idea/
 *.log
+
+# Guia interno de deploy (fica só na máquina)
+PASSO_A_PASSO.md

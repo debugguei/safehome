@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import {
-  Dispositivo, Estado, Evento, Leitura, ModoCadastro, NomeSensor, Saude, SensoresStatus, Sessao, Status,
+  Dispositivo, Estado, Evento, Leitura, ModoCadastro, NomeSensor, Saude, SensoresStatus, Sessao, Status, UsuarioAdmin,
 } from '../models/safehome.models';
 import { SessaoService } from '../core/sessao.service';
 import { SERVIDOR_APP } from '../config';
@@ -214,6 +214,25 @@ export class SafeHomeService {
   async trocarSenha(atual: string, nova: string): Promise<void> {
     const s = await this.requisitar<Sessao>('POST', '/api/v1/auth/senha', { atual, nova });
     this.sessao.salvar(s);
+  }
+
+  // ------------------------------------------------------------------ administração
+  async listarUsuarios(): Promise<UsuarioAdmin[]> {
+    const r = await this.requisitar<{ usuarios: UsuarioAdmin[] }>('GET', '/api/v1/admin/usuarios');
+    return r.usuarios;
+  }
+
+  async redefinirSenhaDe(id: number): Promise<string> {
+    const r = await this.requisitar<{ senha_temporaria: string }>('POST', '/api/v1/admin/usuarios/redefinir-senha', { id });
+    return r.senha_temporaria;
+  }
+
+  async definirAdminDe(id: number, admin: boolean): Promise<void> {
+    await this.requisitar('POST', '/api/v1/admin/usuarios/admin', { id, admin });
+  }
+
+  async removerUsuario(id: number): Promise<void> {
+    await this.requisitar('POST', '/api/v1/admin/usuarios/remover', { id });
   }
 
   private concluirLogin(base: string, s: Sessao): void {

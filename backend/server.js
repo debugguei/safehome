@@ -438,6 +438,7 @@ async function tratar(req, res) {
 
   // ---- Contas ----
   if (rota.startsWith('/api/v1/auth/')) return tratarConta(req, res, rota.slice('/api/v1/auth/'.length));
+  if (rota.startsWith('/api/v1/admin/')) return tratarAdmin(req, res, rota.slice('/api/v1/admin/'.length));
 
   // ---- Públicas ----
   if (req.method === 'GET' && rota === '/api/v1/health') return responderHealth(res);
@@ -467,6 +468,35 @@ async function tratar(req, res) {
   return acao();
 }
 
+/** Rotas de administração: /api/v1/admin/... (só contas com admin = true). */
+async function tratarAdmin(req, res, rota) {
+  // Para quem não é administrador (ou nem está logado) estas rotas "não existem": responde 404,
+  // igual a qualquer endereço inválido, para não revelar que há uma área de administração.
+  const usuario = await contas.autenticar(req);
+  if (!usuario || !usuario.admin) return erro(res, 404, 'NOT_FOUND', 'Rota inexistente');
+  if (req.method === 'GET' && rota === 'usuarios') {
+    return enviarJson(res, 200, { schema_version: 2, usuarios: await contas.listarUsuarios(), cadastro: await contas.modoCadastro() });
+  }
+  if (req.method !== 'POST') return erro(res, 405, 'METHOD_NOT_ALLOWED', 'Método não permitido');
+  const dados = await corpoJson(req);
+  if (rota === 'usuarios/redefinir-senha') {
+    const r = await contas.redefinirSenha(usuario, dados.id);
+    log('info', 'senha redefinida pelo administrador', { admin: usuario.id, usuario: r.usuario.id });
+    return enviarJson(res, 200, { schema_version: 2, usuario: r.usuario, senha_temporaria: r.senha_temporaria });
+  }
+  if (rota === 'usuarios/admin') {
+    const u = await contas.definirAdmin(usuario, dados.id, dados.admin === true);
+    log('info', 'permissão de administrador alterada', { admin: usuario.id, usuario: u.id, valor: u.admin });
+    return enviarJson(res, 200, { schema_version: 2, usuario: u });
+  }
+  if (rota === 'usuarios/remover') {
+    const u = await contas.removerUsuario(usuario, dados.id);
+    log('info', 'conta removida pelo administrador', { admin: usuario.id, usuario: u.id });
+    return enviarJson(res, 200, { schema_version: 2, removido: u.id });
+  }
+  return erro(res, 404, 'NOT_FOUND', 'Rota inexistente');
+}
+
 function tratarSeguro(req, res) {
   tratar(req, res).catch((err) => {
     if (err instanceof CorpoGrande) return erro(res, 413, 'TOO_LARGE', 'Corpo muito grande');
@@ -486,6 +516,17 @@ async function iniciar() {
   store = criarArmazenamento({ dataDir: DATA_DIR, log });
   await store.iniciar();
   contas = new Contas(store);
+  if (process.env.ADMIN_EMAIL && process.env.ADMIN_SENHA) {
+    try {
+      const r = await contas.garantirAdmin({
+        email: process.env.ADMIN_EMAIL, senha: process.env.ADMIN_SENHA,
+        nome: process.env.ADMIN_NOME || 'Administrador', redefinir: process.env.ADMIN_REDEFINIR === '1',
+      });
+      log('info', r.criado ? 'conta de administrador criada' : 'conta de administrador confirmada', { usuario: r.id });
+    } catch (err) {
+      log('erro', 'não foi possível preparar o administrador', { erro: err.message });
+    }
+  }
   await restaurar();
   setInterval(() => { try { atualizarTodos(); } catch (err) { log('erro', 'checagem', { erro: err.message }); } }, CHECAGEM_MS).unref();
   servidor.listen(PORT, process.env.HOST || undefined, () => {

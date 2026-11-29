@@ -45,7 +45,8 @@ export interface Evento {
   teste?: boolean;
 }
 
-export interface Usuario { id: number; nome: string; email: string; }
+export interface Usuario { id: number; nome: string; email: string; admin?: boolean; }
+export interface UsuarioAdmin extends Usuario { admin: boolean; criado_em: string; }
 export interface Sessao { token: string; expira_em: string; usuario: Usuario; }
 export type ModoCadastro = 'aberto' | 'convite' | 'fechado';
 

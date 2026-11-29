@@ -115,20 +115,44 @@ class ArmazenamentoArquivo {
   // ---- contas ----
   async contarUsuarios() { return this.usuarios.length; }
 
-  async criarUsuario({ nome, email, senhaHash }) {
+  async criarUsuario({ nome, email, senhaHash, admin = false }) {
     if (this.usuarios.some((u) => u.email === email)) throw new ErroDuplicado('email');
     const id = this.usuarios.reduce((m, u) => Math.max(m, u.id), 0) + 1;
-    const u = { id, nome, email, senha_hash: senhaHash, criado_em: new Date().toISOString() };
+    const u = { id, nome, email, senha_hash: senhaHash, admin: Boolean(admin), criado_em: new Date().toISOString() };
     this.usuarios.push(u);
     this.gravarJson(this.arq.usuarios, this.usuarios);
-    return { id, nome, email };
+    return { id, nome, email, admin: u.admin };
   }
 
-  async usuarioPorEmail(email) { return this.usuarios.find((u) => u.email === email) || null; }
+  async usuarioPorEmail(email) {
+    const u = this.usuarios.find((x) => x.email === email);
+    return u ? { ...u, admin: Boolean(u.admin) } : null;
+  }
 
   async usuarioPorId(id) {
     const u = this.usuarios.find((x) => x.id === id);
-    return u ? { id: u.id, nome: u.nome, email: u.email } : null;
+    return u ? { id: u.id, nome: u.nome, email: u.email, admin: Boolean(u.admin) } : null;
+  }
+
+  async listarUsuarios() {
+    return this.usuarios.map((u) => ({ id: u.id, nome: u.nome, email: u.email, admin: Boolean(u.admin), criado_em: u.criado_em }));
+  }
+
+  async definirAdmin(id, admin) {
+    const u = this.usuarios.find((x) => x.id === id);
+    if (!u) return false;
+    u.admin = Boolean(admin);
+    this.gravarJson(this.arq.usuarios, this.usuarios);
+    return true;
+  }
+
+  async removerUsuario(id) {
+    const antes = this.usuarios.length;
+    this.usuarios = this.usuarios.filter((u) => u.id !== id);
+    if (this.usuarios.length === antes) return false;
+    this.gravarJson(this.arq.usuarios, this.usuarios);
+    await this.apagarSessoesDoUsuario(id);
+    return true;
   }
 
   async atualizarSenha(id, senhaHash) {
@@ -194,6 +218,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   senha_hash TEXT NOT NULL,
   criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS admin BOOLEAN NOT NULL DEFAULT FALSE;
 CREATE TABLE IF NOT EXISTS sessoes (
   token_hash TEXT PRIMARY KEY,
   usuario_id BIGINT NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
@@ -308,12 +333,12 @@ class ArmazenamentoPostgres {
     return Number(r.rows[0].n);
   }
 
-  async criarUsuario({ nome, email, senhaHash }) {
+  async criarUsuario({ nome, email, senhaHash, admin = false }) {
     try {
       const r = await this.pool.query(
-        'INSERT INTO usuarios (nome, email, senha_hash) VALUES ($1,$2,$3) RETURNING id, nome, email', [nome, email, senhaHash]);
+        'INSERT INTO usuarios (nome, email, senha_hash, admin) VALUES ($1,$2,$3,$4) RETURNING id, nome, email, admin', [nome, email, senhaHash, Boolean(admin)]);
       const u = r.rows[0];
-      return { id: Number(u.id), nome: u.nome, email: u.email };
+      return { id: Number(u.id), nome: u.nome, email: u.email, admin: Boolean(u.admin) };
     } catch (err) {
       if (err.code === '23505' || /unique|duplicate/i.test(err.message)) throw new ErroDuplicado('email');
       throw err;
@@ -321,13 +346,29 @@ class ArmazenamentoPostgres {
   }
 
   async usuarioPorEmail(email) {
-    const r = await this.pool.query('SELECT id, nome, email, senha_hash FROM usuarios WHERE email = $1', [email]);
-    return r.rows[0] ? { ...r.rows[0], id: Number(r.rows[0].id) } : null;
+    const r = await this.pool.query('SELECT id, nome, email, senha_hash, admin FROM usuarios WHERE email = $1', [email]);
+    return r.rows[0] ? { ...r.rows[0], id: Number(r.rows[0].id), admin: Boolean(r.rows[0].admin) } : null;
   }
 
   async usuarioPorId(id) {
-    const r = await this.pool.query('SELECT id, nome, email FROM usuarios WHERE id = $1', [id]);
-    return r.rows[0] ? { ...r.rows[0], id: Number(r.rows[0].id) } : null;
+    const r = await this.pool.query('SELECT id, nome, email, admin FROM usuarios WHERE id = $1', [id]);
+    return r.rows[0] ? { ...r.rows[0], id: Number(r.rows[0].id), admin: Boolean(r.rows[0].admin) } : null;
+  }
+
+  async listarUsuarios() {
+    const r = await this.pool.query('SELECT id, nome, email, admin, criado_em FROM usuarios ORDER BY id');
+    return r.rows.map((u) => ({ id: Number(u.id), nome: u.nome, email: u.email, admin: Boolean(u.admin), criado_em: new Date(u.criado_em).toISOString() }));
+  }
+
+  async definirAdmin(id, admin) {
+    const r = await this.pool.query('UPDATE usuarios SET admin = $2 WHERE id = $1', [id, Boolean(admin)]);
+    return r.rowCount > 0;
+  }
+
+  async removerUsuario(id) {
+    await this.pool.query('DELETE FROM sessoes WHERE usuario_id = $1', [id]);
+    const r = await this.pool.query('DELETE FROM usuarios WHERE id = $1', [id]);
+    return r.rowCount > 0;
   }
 
   async atualizarSenha(id, senhaHash) {

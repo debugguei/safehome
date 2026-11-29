@@ -51,9 +51,25 @@ function validarEmail(email) {
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
-function validarSenha(senha) {
-  if (typeof senha !== 'string' || senha.length < 8) throw new ErroConta(400, 'SENHA_FRACA', 'A senha precisa ter pelo menos 8 caracteres.');
+// Senhas óbvias recusadas mesmo tendo o tamanho mínimo.
+const SENHAS_FRACAS = new Set(['12345678', '123456789', '1234567890', '87654321', 'password', 'senha123', 'senha1234',
+  'admin123', 'admin1234', 'administrador', 'adminadmin', 'qwerty123', 'safehome', 'safehome123', '11111111', '00000000']);
+
+function validarSenha(senha, minimo = 8) {
+  if (typeof senha !== 'string' || senha.length < minimo) throw new ErroConta(400, 'SENHA_FRACA', `A senha precisa ter pelo menos ${minimo} caracteres.`);
   if (senha.length > 128) throw new ErroConta(400, 'SENHA_LONGA', 'A senha pode ter no máximo 128 caracteres.');
+  if (SENHAS_FRACAS.has(senha.toLowerCase()) || /^(.)\1+$/.test(senha)) {
+    throw new ErroConta(400, 'SENHA_FRACA', 'Essa senha é fácil demais de adivinhar. Escolha outra.');
+  }
+}
+
+/** Senha temporária legível (sem 0/O/1/l), usada quando o administrador redefine uma conta. */
+function senhaTemporaria() {
+  const letras = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.randomBytes(14);
+  let s = '';
+  for (const b of bytes) s += letras[b % letras.length];
+  return `${s.slice(0, 5)}-${s.slice(5, 10)}-${s.slice(10)}`;
 }
 
 class Contas {
@@ -87,7 +103,7 @@ class Contas {
     const token = crypto.randomBytes(32).toString('base64url');
     const expira = new Date(Date.now() + SESSAO_MS);
     await this.store.criarSessao(hashToken(token), usuario.id, expira);
-    return { token, expira_em: expira.toISOString(), usuario: { id: usuario.id, nome: usuario.nome, email: usuario.email } };
+    return { token, expira_em: expira.toISOString(), usuario: { id: usuario.id, nome: usuario.nome, email: usuario.email, admin: Boolean(usuario.admin) } };
   }
 
   async registrar(dados) {
@@ -187,6 +203,69 @@ class Contas {
     await this.store.apagarSessoesDoUsuario(usuario.id);
     this.esquecerSessoes((_, v) => v.usuario.id === usuario.id);
     return this.novaSessao(usuario);
+  }
+
+  // ------------------------------------------------------------------ administração
+
+  /**
+   * Garante que a conta de administrador definida em ADMIN_EMAIL / ADMIN_SENHA existe.
+   * Se o e-mail já tem conta, só vira administradora (a senha não é trocada, a menos que ADMIN_REDEFINIR=1).
+   */
+  async garantirAdmin({ email, senha, nome = 'Administrador', redefinir = false }) {
+    const e = limparEmail(email);
+    if (!validarEmail(e)) throw new Error('ADMIN_EMAIL inválido.');
+    const existente = await this.store.usuarioPorEmail(e);
+    if (existente) {
+      if (!existente.admin) await this.store.definirAdmin(existente.id, true);
+      if (redefinir) {
+        validarSenha(senha, 12);
+        await this.store.atualizarSenha(existente.id, await hashSenha(senha));
+        await this.store.apagarSessoesDoUsuario(existente.id);
+      }
+      this.esquecerSessoes((_, v) => v.usuario.id === existente.id);
+      return { criado: false, id: existente.id };
+    }
+    validarSenha(senha, 12);
+    const u = await this.store.criarUsuario({ nome, email: e, senhaHash: await hashSenha(senha), admin: true });
+    this.cacheContagem = null;
+    return { criado: true, id: u.id };
+  }
+
+  async listarUsuarios() { return this.store.listarUsuarios(); }
+
+  async alvo(id) {
+    const n = Number(id);
+    if (!Number.isInteger(n) || n <= 0) throw new ErroConta(400, 'INVALID_PARAMETER', 'Conta inválida.');
+    const u = await this.store.usuarioPorId(n);
+    if (!u) throw new ErroConta(404, 'NOT_FOUND', 'Conta não encontrada.');
+    return u;
+  }
+
+  /** Gera uma senha temporária para a conta e desconecta todos os aparelhos dela. */
+  async redefinirSenha(admin, id) {
+    const u = await this.alvo(id);
+    const senha = senhaTemporaria();
+    await this.store.atualizarSenha(u.id, await hashSenha(senha));
+    await this.store.apagarSessoesDoUsuario(u.id);
+    this.esquecerSessoes((_, v) => v.usuario.id === u.id);
+    return { usuario: u, senha_temporaria: senha, por: admin.id };
+  }
+
+  async definirAdmin(admin, id, valor) {
+    const u = await this.alvo(id);
+    if (u.id === admin.id && !valor) throw new ErroConta(400, 'PROPRIA_CONTA', 'Você não pode tirar o seu próprio acesso de administrador.');
+    await this.store.definirAdmin(u.id, Boolean(valor));
+    this.esquecerSessoes((_, v) => v.usuario.id === u.id);
+    return { ...u, admin: Boolean(valor) };
+  }
+
+  async removerUsuario(admin, id) {
+    const u = await this.alvo(id);
+    if (u.id === admin.id) throw new ErroConta(400, 'PROPRIA_CONTA', 'Você não pode remover a sua própria conta.');
+    await this.store.removerUsuario(u.id);
+    this.esquecerSessoes((_, v) => v.usuario.id === u.id);
+    this.cacheContagem = null;
+    return u;
   }
 }
 
