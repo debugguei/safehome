@@ -10,6 +10,15 @@ Projeto da disciplina de **Computação Móvel e Embarcada** (ESEG – Faculdade
 
 ---
 
+| | |
+|---|---|
+| 🌐 **Site (app no navegador)** | **https://safehome.discloud.app** |
+| 📱 **APK Android** | GitHub → aba **Actions** → execução mais recente de **Gerar APK** → *Artifacts* → `SafeHome-apk` |
+| 🩺 **Servidor no ar?** | https://safehome.discloud.app/api/v1/health (deve mostrar `"status":"OK"` e `"tipo":"postgres"`) |
+| 🔌 **Infraestrutura** | Backend e site na **Discloud** · Banco **PostgreSQL** no **Neon** |
+
+---
+
 ## 1. Visão geral
 
 Um ESP32 instalado numa maquete de cozinha lê três sensores de gás. Ele aciona um **alarme local**
@@ -29,7 +38,50 @@ sem servidor e sem aplicativo. A nuvem acrescenta monitoramento remoto, históri
 
 ---
 
-## 2. Arquitetura
+---
+
+## 2. Como executar na sala
+
+Nada precisa ser instalado no computador da sala: o sistema já está publicado na nuvem.
+
+### Pelo navegador (mais simples)
+
+1. Abra **https://safehome.discloud.app** no celular ou no computador (qualquer rede com internet).
+2. Entre com a conta de demonstração que o grupo fornece na apresentação.
+   Novas contas exigem um código de convite, por segurança.
+3. A tela **Início** mostra o estado da cozinha da maquete e as leituras dos sensores, atualizadas a cada 3 s.
+
+### Pelo APK (Android)
+
+1. Baixe o `SafeHome-apk` na aba **Actions** do repositório (é um `.zip` com o `app-debug.apk`).
+2. Instale no celular permitindo **fontes desconhecidas**.
+3. Entre com a mesma conta: o APK já vem apontando para o servidor da Discloud.
+
+### A maquete (ESP32)
+
+1. Ligue o ESP32 em uma fonte USB de 5 V. O firmware já está gravado e o Wi-Fi fica salvo na placa.
+2. **LED verde** = conectado e normal. Em alguns segundos o sensor aparece **Online** no app.
+3. Em outra rede (por exemplo, o Wi-Fi da sala), **segure o botão por 5 s**: o ESP32 abre a rede
+   `SafeHome-XXXX` (senha `safehome123`). Pelo celular, escolha o Wi-Fi e salve.
+   Redes com página de login (portal com usuário e senha) não funcionam no ESP32; nesse caso, use o
+   roteador do celular (2,4 GHz).
+
+### Roteiro de demonstração
+
+| Passo | O que fazer | O que acontece |
+|---|---|---|
+| 1 | Abrir o site/APK | Estado **Normal**, três sensores e gráfico ao vivo |
+| 2 | Apertar o **botão físico** do ESP32 | Sirene e LED vermelho na maquete; no app, a **tela de emergência** abre em segundos |
+| 3 | Em **Alertas → Testar alarme** | O app manda o servidor disparar o teste; contagem regressiva de 12 s |
+| 4 | Abrir **Histórico** | As mudanças de estado ficam registradas no banco (Neon), com data e hora |
+| 5 | Tirar o ESP32 da tomada | Depois de 15 s o app mostra **Sem conexão**; o alarme local não depende da nuvem |
+| 6 | Sem internet na sala? | Na tela de login, **Explorar no modo demonstração**: o app simula os sensores no próprio aparelho |
+
+> Testes com gás ou chama reais exigem ambiente adequado e supervisão. Para demonstrar o alarme, use o botão de teste.
+
+---
+
+## 3. Arquitetura
 
 ```mermaid
 flowchart LR
@@ -75,7 +127,58 @@ Os valores não são convertidos para ppm.
 
 ---
 
-## 3. Hardware
+---
+
+## 4. Infraestrutura na nuvem: Discloud e Neon
+
+O SafeHome usa dois serviços na nuvem, cada um com uma função:
+
+```mermaid
+flowchart LR
+  E["ESP32"] -- HTTPS --> D
+  A["Site / APK"] -- HTTPS --> D
+  subgraph Discloud
+    D["Backend Node.js<br/>+ site Ionic<br/>safehome.discloud.app"]
+  end
+  subgraph Neon
+    N[("PostgreSQL")]
+  end
+  D -- "TLS (sslmode=verify-full)" --> N
+```
+
+### Discloud: hospedagem do backend e do site
+
+- Roda o `server.js` 24 horas por dia. Ele recebe as leituras do ESP32, faz o login e serve o app Ionic
+  compilado **no mesmo endereço**: `https://safehome.discloud.app`. Por ser a mesma origem, não há CORS
+  entre site e API.
+- Configuração no `discloud.config`: `TYPE=site`, `ID=safehome` (subdomínio), `MAIN=server.js`, `RAM=512`.
+  A Discloud exige a porta **8080** em `0.0.0.0`.
+- **HTTPS** automático no subdomínio `.discloud.app`. O ESP32 envia por `https://` com `WiFiClientSecure`.
+- **Deploy:** `npm run empacotar -- safehome` (pasta `backend`) gera `deploy/safehome-discloud.zip`
+  com backend, site compilado, `discloud.config` e as variáveis de ambiente. Esse zip é enviado pelo painel da Discloud.
+- Segredos (URL do banco, token do ESP32, credenciais do administrador) ficam no `.env.producao`,
+  que vai só dentro do zip e **não é versionado** no GitHub.
+
+### Neon: banco de dados PostgreSQL
+
+- PostgreSQL gerenciado e *serverless*, no plano gratuito. A conexão é feita pelo driver `pg`, com TLS
+  obrigatório (`DB_SSL=1`, `sslmode=verify-full`).
+- As tabelas (`usuarios`, `sessoes`, `eventos`, `nomes`, `leituras`) são **criadas automaticamente** pelo
+  backend na primeira inicialização. Não há script manual de migração.
+- O banco é **independente da hospedagem**: o backend pode mudar de servidor sem migrar dados.
+- O Neon **desliga o banco após 5 minutos sem uso** e cobra por tempo ativo (o plano grátis tem cota mensal).
+  Por isso, as leituras de 3 em 3 s ficam na memória do servidor, e no banco vai só o que tem valor
+  histórico (contas, eventos de mudança de estado, nomes dos sensores). Sessões ficam em cache por 5 minutos.
+  Com o ESP32 ligado e ninguém usando o app, o banco não é consultado nenhuma vez.
+
+### Sem nuvem
+
+O mesmo backend roda no computador sem banco nenhum: sem `DATABASE_URL`, os dados vão para arquivos em
+`backend/data`. Isso é usado no desenvolvimento e nos testes automatizados (seção 9).
+
+---
+
+## 5. Hardware
 
 | Componente | Função | Pino do ESP32 |
 |---|---|---|
@@ -94,7 +197,9 @@ do aquecedor interno dos três sensores MQ.
 
 ---
 
-## 4. Firmware (`firmware/SafeHome_ESP32/`)
+---
+
+## 6. Firmware (`firmware/SafeHome_ESP32/`)
 
 - **Laço não bloqueante:** leitura dos sensores, alarme, rede e botão no mesmo `loop()`, sem `delay` longos.
   A sirene é intermitente e calculada pelo tempo (`millis()`), sem travar o restante.
@@ -112,7 +217,9 @@ No simulador **Wokwi** o portal não funciona; basta definir `WIFI_SSID_PADRAO =
 
 ---
 
-## 5. Backend (`backend/`)
+---
+
+## 7. Backend (`backend/`)
 
 Servidor HTTP em Node.js puro (sem Express). Única dependência: o driver `pg` para PostgreSQL.
 
@@ -193,7 +300,9 @@ O modelo está em `backend/.env.exemplo`.
 
 ---
 
-## 6. Aplicativo (`app/`)
+---
+
+## 8. Aplicativo (`app/`)
 
 Ionic 8 com Angular 19 (componentes standalone e signals). Uma única base de código gera o **site**
 e o **APK Android** (via Capacitor). O layout é responsivo: uma coluna no celular, duas no tablet
@@ -221,9 +330,11 @@ sem precisar de Android Studio.
 
 ---
 
-## 7. Como executar
+---
 
-**Requisitos:** Node.js 20.12 ou superior; Arduino IDE 2.x com o pacote *esp32 by Espressif*.
+## 9. Executar localmente e publicar
+
+Para quem quiser rodar o projeto do zero. **Requisitos:** Node.js 20.12 ou superior; Arduino IDE 2.x com o pacote *esp32 by Espressif*.
 
 ### Localmente (sem nuvem e sem banco)
 
@@ -242,15 +353,19 @@ Abra o endereço mostrado (no PC ou no celular, na mesma rede), crie a primeira 
 2. Ligue em uma fonte USB e, no celular, conecte na rede `SafeHome-XXXX` (senha `safehome123`).
 3. Informe o Wi-Fi (2,4 GHz), o endereço do servidor, o nome do sensor e o token.
 
-### Produção
+### Publicar uma nova versão
 
-O backend é empacotado com `npm run empacotar -- <subdomínio>` e publicado na Discloud. O pacote inclui
-o site compilado, então o mesmo endereço serve o app e a API. O banco é um PostgreSQL no Neon.
-O site também pode ser publicado na Vercel (`app/vercel.json` repassa `/api` para o backend).
+```bash
+cd app && npm run build                       # compila o site
+cd ../backend && npm run empacotar -- safehome  # gera deploy/safehome-discloud.zip
+```
+
+Envie o zip pelo painel da Discloud. As variáveis (Neon, token, administrador) vêm de `backend/.env.producao`;
+o modelo está em `backend/.env.exemplo`. O APK é regerado sozinho pelo GitHub Actions a cada push.
 
 ---
 
-## 8. Evolução em relação à versão inicial
+## 10. Evolução em relação à versão inicial
 
 A primeira versão (*SafeGas*) tinha o ESP32 servindo a API na rede local e um app Android nativo (Java/XML)
 que só funcionava na mesma rede Wi-Fi. Esta versão:
@@ -265,7 +380,9 @@ que só funcionava na mesma rede Wi-Fi. Esta versão:
 | Configuração do Wi-Fi | No código, gravada pelo PC | Pelo celular (portal cativo) |
 | Alarme | LEDs | LEDs + sirene + botão de teste + tela de emergência |
 
-## 9. Limitações e próximos passos
+---
+
+## 11. Limitações e próximos passos
 
 - Calibrar os sensores e converter as leituras para ppm.
 - Notificação com o app fechado (push com service worker / Firebase).
