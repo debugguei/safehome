@@ -7,24 +7,34 @@
 
 // =====================================================================================
 //  SafeHome ESP32
-//
-//  Wi-Fi SEM DEPENDER DO PC: você não precisa mais gravar o nome/senha do Wi-Fi no código.
-//  Na primeira vez (ou quando não acha a rede salva), o ESP32 cria a rede "SafeHome-XXXX".
-//  Conecte o celular nela (senha abaixo em PORTAL_SENHA), a página de configuração abre
-//  sozinha (ou acesse http://192.168.4.1). Escolha seu Wi-Fi, digite a senha e o endereço
-//  do servidor. Fica salvo na memória do ESP32 (NVS) e sobrevive a desligar da tomada.
-//
-//  Para reabrir a configuração depois: segure o botão de teste por 5 segundos.
-//  O alarme local (LED vermelho piscando) continua funcionando o tempo todo, inclusive no portal.
 // =====================================================================================
 
-// ---- Padrões de fábrica (só usados se nada foi salvo pelo portal) ----
-// No Wokwi, use "Wokwi-GUEST" e "" aqui (o simulador não suporta o portal).
-const char* WIFI_SSID_PADRAO    = "Nadaaqui";
-const char* WIFI_PASS_PADRAO    = "paocomovo";
-const char* SERVER_BASE_PADRAO  = "http://SEU_SERVIDOR:3000"; // endereço BASE, sem /api/gas
-const char* DEVICE_ID_PADRAO    = "esp32-1";
-const char* DEVICE_TOKEN_PADRAO = "";
+// ---- Configuração de fábrica (opcional) ----
+// Se existir o arquivo segredos.h nesta pasta, o ESP32 já sai conectando com esses dados,
+// sem precisar do portal. O segredos.h NÃO vai para o GitHub (está no .gitignore).
+#if __has_include("segredos.h")
+  #include "segredos.h"
+#endif
+#ifndef SH_WIFI_SSID
+  #define SH_WIFI_SSID ""
+#endif
+#ifndef SH_WIFI_SENHA
+  #define SH_WIFI_SENHA ""
+#endif
+#ifndef SH_SERVIDOR
+  #define SH_SERVIDOR ""      
+#endif
+#ifndef SH_DEVICE_ID
+  #define SH_DEVICE_ID "esp32-1"
+#endif
+#ifndef SH_TOKEN
+  #define SH_TOKEN "1a62eb7ea2398cc5eda71da3a18de2bdda53f8871a269a95"
+#endif
+const char* WIFI_SSID_PADRAO    = SH_WIFI_SSID;
+const char* WIFI_PASS_PADRAO    = SH_WIFI_SENHA;
+const char* SERVER_BASE_PADRAO  = SH_SERVIDOR;
+const char* DEVICE_ID_PADRAO    = SH_DEVICE_ID;
+const char* DEVICE_TOKEN_PADRAO = SH_TOKEN;
 
 const char* PORTAL_SENHA = "safehome123";
 
@@ -33,6 +43,10 @@ const char* PORTAL_SENHA = "safehome123";
 const int PIN_MQ2 = 34; // fumaça
 const int PIN_MQ5 = 32; // gás natural
 const int PIN_MQ6 = 35; // GLP
+
+const bool TEM_MQ2 = true;   // fumaça
+const bool TEM_MQ5 = true;   // gás natural
+const bool TEM_MQ6 = true;   // GLP
 
 const int PIN_LED_VERDE    = 25; // Normal
 const int PIN_LED_AMARELO  = 26; // Atenção / sem Wi-Fi / sem servidor (piscando = modo configuração)
@@ -96,11 +110,11 @@ void carregarConfig() {
   cfg.token    = prefs.getString("token", "");
   prefs.end();
 
-  if (cfg.ssid.isEmpty() && strcmp(WIFI_SSID_PADRAO, "SEU_WIFI") != 0) {
+  if (cfg.ssid.isEmpty() && strlen(WIFI_SSID_PADRAO) > 0) {
     cfg.ssid = WIFI_SSID_PADRAO;
     cfg.senha = WIFI_PASS_PADRAO;
   }
-  if (cfg.servidor.isEmpty() && strstr(SERVER_BASE_PADRAO, "SEU_SERVIDOR") == nullptr) cfg.servidor = SERVER_BASE_PADRAO;
+  if (cfg.servidor.isEmpty() && strlen(SERVER_BASE_PADRAO) > 0) cfg.servidor = SERVER_BASE_PADRAO;
   if (cfg.id.isEmpty()) cfg.id = DEVICE_ID_PADRAO;
   if (!temToken) cfg.token = DEVICE_TOKEN_PADRAO;
 }
@@ -462,9 +476,9 @@ void loop() {
   bool emTesteLocal = agora < testeLocalAte;
 
   // ---- Leitura dos sensores ----
-  int fumaca = analogRead(PIN_MQ2);
-  int gasNat = analogRead(PIN_MQ5);
-  int gasBut = analogRead(PIN_MQ6);
+  int fumaca = TEM_MQ2 ? analogRead(PIN_MQ2) : 0;
+  int gasNat = TEM_MQ5 ? analogRead(PIN_MQ5) : 0;
+  int gasBut = TEM_MQ6 ? analogRead(PIN_MQ6) : 0;
 
   bool critico = (fumaca >= LIMIAR_FUMACA) || (gasNat >= LIMIAR_GAS_NAT) || (gasBut >= LIMIAR_GAS_BUT);
   bool atencao = (fumaca >= LIMIAR_FUMACA * FRACAO_ATENCAO) ||

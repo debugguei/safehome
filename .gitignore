@@ -28,3 +28,6 @@ desktop.ini
 
 # Guia interno de deploy (fica só na máquina)
 PASSO_A_PASSO.md
+
+# Wi-Fi e token do ESP32 (fica só na máquina)
+firmware/**/segredos.h
