@@ -329,42 +329,7 @@ sem precisar de Android Studio.
 
 ---
 
----
-
-## 9. Executar localmente e publicar
-
-Para quem quiser rodar o projeto do zero. **Requisitos:** Node.js 20.12 ou superior; Arduino IDE 2.x com o pacote *esp32 by Espressif*.
-
-### Localmente (sem nuvem e sem banco)
-
-```bash
-cd app && npm install && npm run build
-cd ../backend && node server.js          # mostra o endereço na rede, ex.: http://192.168.0.10:3000
-node simulador.js                        # (outro terminal) leituras falsas, sem hardware
-npm test                                 # testes automatizados
-```
-
-Abra o endereço mostrado (no PC ou no celular, na mesma rede), crie a primeira conta e acompanhe as leituras.
-
-### ESP32
-
-1. Grave `firmware/SafeHome_ESP32/SafeHome_ESP32.ino` (placa *ESP32 Dev Module*). Não é preciso editar o código.
-2. Ligue em uma fonte USB e, no celular, conecte na rede `SafeHome-XXXX` (senha `safehome123`).
-3. Informe o Wi-Fi (2,4 GHz), o endereço do servidor, o nome do sensor e o token.
-
-### Publicar uma nova versão
-
-```bash
-cd app && npm run build                       # compila o site
-cd ../backend && npm run empacotar -- safehome  # gera deploy/safehome-discloud.zip
-```
-
-Envie o zip pelo painel da Discloud. As variáveis (Neon, token, administrador) vêm de `backend/.env.producao`;
-o modelo está em `backend/.env.exemplo`. O APK é regerado sozinho pelo GitHub Actions a cada push.
-
----
-
-## 10. Evolução em relação à versão inicial
+## 9. Evolução em relação à versão inicial
 
 A primeira versão (*SafeGas*) tinha o ESP32 servindo a API na rede local e um app Android nativo (Java/XML)
 que só funcionava na mesma rede Wi-Fi. Esta versão:
