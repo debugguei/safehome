@@ -4,7 +4,7 @@
 
 Projeto da disciplina de **Computação Móvel e Embarcada** (ESEG – Faculdade do Grupo Etapa), Prof. Filippo Valiante Filho.
 
-**Grupo:** Felipe Mariano, Lucas Piccoli, Rafaela de Lima Castro e Vinicius Nemet Polli.
+**Grupo:** Felipe Mariano, Lucas Piccoli, Rafaela Castro e Vinicius Polli.
 
 > ⚠️ Protótipo acadêmico. Não é um detector certificado e não substitui equipamento de segurança homologado.
 
@@ -379,13 +379,3 @@ que só funcionava na mesma rede Wi-Fi. Esta versão:
 | Configuração do Wi-Fi | No código, gravada pelo PC | Pelo celular (portal cativo) |
 | Alarme | LEDs | LEDs + botão de teste + tela de emergência no app |
 
----
-
-## 11. Limitações e próximos passos
-
-- Calibrar os sensores e converter as leituras para ppm.
-- Notificação com o app fechado (push com service worker / Firebase).
-- Recuperação de senha por e-mail.
-- Atualização do firmware pela rede (OTA).
-- Validar o certificado HTTPS no ESP32 (hoje usa conexão criptografada sem verificar a cadeia).
-- Sensor de temperatura e histórico consolidado de leituras.
