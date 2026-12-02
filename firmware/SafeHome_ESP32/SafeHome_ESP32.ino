@@ -67,6 +67,9 @@ const unsigned long SEGURAR_PORTAL_MS       = 5000;   // segurar o botão -> abr
 const unsigned long PORTAL_MINIMO_MS        = 180000; // portal fica aberto pelo menos 3 min
 const unsigned long RETENTATIVA_PORTAL_MS   = 30000;  // no portal, tenta o Wi-Fi salvo a cada 30 s
 const unsigned long ANTIRREPIQUE_MS         = 200;
+// "Cão de guarda": se o ESP32 ficar preso sem conseguir enviar, ele se reinicia e volta sozinho.
+const unsigned long SEM_ENVIO_REINICIA_MS   = 3UL * 60 * 1000;  // Wi-Fi ok, mas 3 min sem o servidor aceitar
+const unsigned long SEM_WIFI_REINICIA_MS    = 5UL * 60 * 1000;  // 5 min seguidos sem Wi-Fi (depois de já ter conectado)
 
 const IPAddress IP_PORTAL(192, 168, 4, 1);
 
@@ -87,6 +90,8 @@ unsigned long ultimoEnvio = 0;
 unsigned long ultimaTentativaWifi = 0;
 unsigned long inicioConexao = 0;
 bool jaConectou = false;
+unsigned long ultimoEnvioOk = 0;     // último POST aceito pelo servidor
+unsigned long semWifiDesde = 0;      // quando o Wi-Fi caiu (0 = conectado)
 
 bool portalAtivo = false;
 unsigned long portalAbertoEm = 0;
@@ -196,7 +201,9 @@ bool enviarLeitura(int fumaca, int gasNat, int gasBut) {
   if (httpCode > 0) Serial.printf("POST /api/gas -> %d | %s | %s\n", httpCode, resposta.c_str(), payload.c_str());
   else Serial.printf("POST /api/gas falhou: %s (servidor %s)\n", HTTPClient::errorToString(httpCode).c_str(), cfg.servidor.c_str());
   resposta.toLowerCase();
-  return (httpCode >= 200 && httpCode < 300) && (resposta.indexOf("lido") != -1);
+  bool ok = (httpCode >= 200 && httpCode < 300) && (resposta.indexOf("lido") != -1);
+  if (ok) ultimoEnvioOk = millis();
+  return ok;
 }
 
 // Avisa o servidor que um autoteste começou (faz o app acender também).
@@ -444,6 +451,8 @@ void setup() {
   WiFi.persistent(false); // quem guarda a config é a NVS do SafeHome
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);                  // sem economia de energia no rádio: conexão mais estável
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);   // potência máxima de transmissão: mais alcance
   inicioConexao = millis();
 
   if (cfg.ssid.isEmpty() || cfg.servidor.isEmpty()) abrirPortal("primeira configuração");
@@ -490,7 +499,26 @@ void loop() {
   bool wifiConectado = (WiFi.status() == WL_CONNECTED);
   if (wifiConectado && !jaConectou) {
     jaConectou = true;
-    Serial.printf("Wi-Fi OK. IP do ESP32: %s\n", WiFi.localIP().toString().c_str());
+    ultimoEnvioOk = agora;  // começa a contar o cão de guarda a partir daqui
+    Serial.printf("Wi-Fi OK. IP do ESP32: %s (sinal %d dBm)\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
+  }
+
+  // ---- Cão de guarda: nunca fica offline "travado" ----
+  if (wifiConectado) {
+    if (semWifiDesde) Serial.printf("Wi-Fi voltou depois de %lu s.\n", (agora - semWifiDesde) / 1000);
+    semWifiDesde = 0;
+  } else if (jaConectou && !semWifiDesde) {
+    semWifiDesde = agora;
+    Serial.println("Wi-Fi caiu. Tentando reconectar...");
+  }
+  if (!portalAtivo && !reiniciarEm) {
+    if (wifiConectado && !cfg.servidor.isEmpty() && ultimoEnvioOk && agora - ultimoEnvioOk > SEM_ENVIO_REINICIA_MS) {
+      Serial.println("Cão de guarda: 3 min sem conseguir enviar. Reiniciando...");
+      reiniciarEm = agora + 200;
+    } else if (semWifiDesde && agora - semWifiDesde > SEM_WIFI_REINICIA_MS) {
+      Serial.println("Cão de guarda: 5 min sem Wi-Fi. Reiniciando para tentar do zero...");
+      reiniciarEm = agora + 200;
+    }
   }
   if (!wifiConectado) {
     falhaServidor = true;
