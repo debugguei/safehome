@@ -1,5 +1,5 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { IonContent, IonRefresher, IonRefresherContent, RefresherCustomEvent, ToastController } from '@ionic/angular/standalone';
+import { Component, computed, inject } from '@angular/core';
+import { IonContent, IonRefresher, IonRefresherContent, RefresherCustomEvent } from '@ionic/angular/standalone';
 import { Estado, SENSORES, infoEstado, piorSensor, tempoRelativo } from '../models/safehome.models';
 import { SafeHomeService } from '../services/safehome.service';
 import { TopoComponent } from '../shared/topo.component';
@@ -47,27 +47,6 @@ interface Alerta { id: string; estado: Estado; titulo: string; local: string; de
           }
         </section>
 
-        <!-- Teste do alarme -->
-        <section class="sh-card" aria-label="Teste do alarme">
-          <div class="sh-coluna-sm">
-            <h2 class="t-title">Alarme do dispositivo</h2>
-            <p class="t-body var">
-              Simula um alerta crítico por {{ segundosTeste }} segundos: o app abre a tela de emergência e o alerta aparece para todos.
-              @if (alvo(); as n) { <br>Sensor: <b>{{ n }}</b> }
-            </p>
-          </div>
-          <button type="button" class="sh-btn grande" [disabled]="restante() > 0 || enviando() || !alvo()" (click)="testar()">
-            <span class="ms">notifications_active</span>
-            <span class="num">{{ restante() > 0 ? 'Testando (' + restante() + ' s)' : enviando() ? 'Enviando…' : 'Testar alarme' }}</span>
-          </button>
-          @if (restante() > 0) {
-            <div class="tocando est-CRITICO">
-              <span class="t-label">Teste em andamento</span>
-              <span class="t-hm num">{{ restante() }} s</span>
-            </div>
-          }
-        </section>
-
         </div>
         <div class="sh-bloco">
         <!-- Níveis -->
@@ -100,20 +79,13 @@ interface Alerta { id: string; estado: Estado; titulo: string; local: string; de
     .calmo .circulo { width: 64px; height: 64px; border-radius: 50%; background: var(--sh-normal-c); color: var(--sh-normal);
       display: flex; align-items: center; justify-content: center; margin-bottom: 8px; }
     .calmo .circulo .ms { font-size: 32px; }
-    .tocando { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: var(--sh-r);
-      background: var(--e-c); color: var(--e-on-c); }
     .niveis { gap: 16px; }
     .sh-ponto.grande { width: 12px; height: 12px; }
   `],
 })
 export class AlertasPage {
   readonly safehome = inject(SafeHomeService);
-  private readonly toast = inject(ToastController);
-  readonly enviando = signal(false);
   readonly niveis: Estado[] = ['NORMAL', 'ATENCAO', 'CRITICO'];
-  readonly segundosTeste = 12;
-  readonly alvo = computed(() => this.safehome.dispositivoAtual()?.nome ?? null);
-  readonly restante = computed(() => Math.max(0, Math.ceil((this.safehome.testeAte() - this.safehome.agora()) / 1000)));
 
   readonly alertas = computed<Alerta[]>(() => {
     const agora = this.safehome.agora();
@@ -144,18 +116,6 @@ export class AlertasPage {
   });
 
   info(estado: Estado) { return infoEstado(estado); }
-
-  async testar(): Promise<void> {
-    this.enviando.set(true);
-    try {
-      await this.safehome.testarAlarme();
-    } catch (err) {
-      const t = await this.toast.create({ message: err instanceof Error ? err.message : 'Falha ao testar', duration: 2600, color: 'danger', position: 'top' });
-      await t.present();
-    } finally {
-      this.enviando.set(false);
-    }
-  }
 
   async atualizar(evento: RefresherCustomEvent): Promise<void> { await this.safehome.atualizar(); evento.target.complete(); }
 }
