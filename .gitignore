@@ -31,3 +31,8 @@ PASSO_A_PASSO.md
 
 # Wi-Fi e token do ESP32 (fica só na máquina)
 firmware/**/segredos.h
+
+# Chaves de assinatura Android
+*.keystore
+*.jks
+ANDROID_DEBUG_KEYSTORE.txt

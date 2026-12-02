@@ -44,11 +44,32 @@ jobs:
       - name: Copiar o app para o Android
         run: npx cap sync android
 
+      - name: Usar sempre a mesma chave de assinatura
+        # Sem isso, cada execução cria uma chave nova e o Android recusa atualizar o app.
+        # A chave fica no Secret ANDROID_DEBUG_KEYSTORE (Settings > Secrets and variables > Actions).
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Chave fixa aplicada."
+          else
+            echo "::warning::Secret ANDROID_DEBUG_KEYSTORE não configurado: o APK não vai atualizar por cima do anterior."
+          fi
+
+      - name: Numerar a versão
+        # Cada execução ganha um número maior, para o Android reconhecer como atualização.
+        run: |
+          sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" android/app/build.gradle
+          sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.${{ github.run_number }}\"/" android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
       - name: Gerar APK
         working-directory: app/android
         run: ./gradlew assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SafeHome-apk
+          name: SafeHome-apk-v1.0.${{ github.run_number }}
           path: app/android/app/build/outputs/apk/debug/app-debug.apk
