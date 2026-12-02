@@ -336,7 +336,7 @@ export class DispositivoPage {
     const ok = await this.safehome.ativarNotificacoes();
     if (!ok) {
       const motivo = ehApp()
-        ? 'No app instalado os avisos ainda não são suportados. Use pelo navegador com HTTPS.'
+        ? 'Permissão negada. Ative em Configurações do Android > Apps > SafeHome > Notificações.'
         : !window.isSecureContext || !('Notification' in window)
           ? 'Notificações só funcionam com HTTPS (ou em localhost). Pelo IP da rede o navegador bloqueia.'
           : 'Permissão de notificação negada no navegador.';

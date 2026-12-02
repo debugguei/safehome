@@ -16,10 +16,12 @@ type Aba = 'entrar' | 'criar';
       <div class="sh-pagina tela">
         <header class="marca">
           <div class="logo-grande" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none">
-              <path d="M3 10.5L12 3L21 10.5V20C21 20.5523 20.5523 21 20 21H4C3.44772 21 3 20.5523 3 20V10.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-              <path d="M9 14.5L11.2 16.7L15.5 12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            <svg viewBox="0 0 64 64" fill="none">
+        <path d="M14 30L32 15L50 30V48A3 3 0 0 1 47 51H17A3 3 0 0 1 14 48Z" stroke="currentColor" stroke-width="3.6" stroke-linejoin="round"/>
+        <path d="M24.22 35.22A11 11 0 0 1 39.78 35.22" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M27.76 38.76A6 6 0 0 1 36.24 38.76" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="32" cy="43" r="2.7" fill="currentColor"/>
+      </svg>
           </div>
           <div class="sh-coluna-sm">
             <h1 class="t-hl">SafeHome</h1>
@@ -102,7 +104,7 @@ type Aba = 'entrar' | 'criar';
     .marca { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding-top: 16px; }
     .logo-grande { width: 64px; height: 64px; border-radius: var(--sh-r-xl); background: var(--sh-brand); color: #fff;
       display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 12px rgba(47, 107, 255, 0.25); }
-    .logo-grande svg { width: 36px; height: 36px; }
+    .logo-grande svg { width: 64px; height: 64px; }
     .cartao { gap: 16px; }
     .outro-servidor { background: none; border: 0; color: var(--sh-on-surface-var); text-decoration: underline; cursor: pointer; padding: 4px; }
     .aviso { background: var(--sh-warning-c); color: var(--sh-on-warning-c); }

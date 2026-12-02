@@ -5,6 +5,7 @@ import {
 } from '../models/safehome.models';
 import { SessaoService } from '../core/sessao.service';
 import { SERVIDOR_APP } from '../config';
+import { LocalNotifications } from '@capacitor/local-notifications';
 
 /** Erro HTTP com o código e a mensagem que o servidor mandou. */
 export class ErroApi extends Error {
@@ -270,10 +271,25 @@ export class SafeHomeService {
   }
 
   async ativarNotificacoes(): Promise<boolean> {
-    if (!('Notification' in window)) return false;
-    let permissao = Notification.permission;
-    if (permissao === 'default') permissao = await Notification.requestPermission();
-    const ok = permissao === 'granted';
+    let ok = false;
+    if (ehApp()) {
+      // APK: notificação nativa do Android (a WebView não tem a API de notificação do navegador).
+      try {
+        let p = await LocalNotifications.checkPermissions();
+        if (p.display !== 'granted') p = await LocalNotifications.requestPermissions();
+        ok = p.display === 'granted';
+        if (ok) {
+          await LocalNotifications.createChannel({
+            id: 'alertas', name: 'Alertas de gás', description: 'Avisa quando um sensor fica crítico',
+            importance: 5, visibility: 1, vibration: true,
+          }).catch(() => undefined);
+        }
+      } catch { ok = false; }
+    } else if ('Notification' in window) {
+      let permissao = Notification.permission;
+      if (permissao === 'default') permissao = await Notification.requestPermission();
+      ok = permissao === 'granted';
+    }
     this.notificar.set(ok);
     localStorage.setItem(CHAVE_NOTIF, ok ? '1' : '0');
     return ok;
@@ -366,12 +382,15 @@ export class SafeHomeService {
     }
   }
   private notificarCritico(nome: string, teste: boolean): void {
+    const titulo = 'SafeHome — Alerta';
+    const texto = teste ? `${nome}: teste de alarme` : `${nome}: nível de gás acima do limite de segurança`;
     try {
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification('SafeHome — Alerta', {
-          body: teste ? `${nome}: teste de alarme` : `${nome}: nível de gás acima do limite de segurança`,
-          tag: 'safehome-alerta',
-        });
+      if (ehApp()) {
+        void LocalNotifications.schedule({
+          notifications: [{ id: Math.floor(Date.now() / 1000) % 2147483647, title: titulo, body: texto, channelId: 'alertas' }],
+        }).catch(() => undefined);
+      } else if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(titulo, { body: texto, tag: 'safehome-alerta' });
       }
     } catch { /* ignora */ }
   }

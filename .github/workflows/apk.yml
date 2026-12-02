@@ -41,6 +41,10 @@ jobs:
       - name: Liberar http (servidor sem HTTPS)
         run: sed -i 's/<application/<application android:usesCleartextTraffic="true"/' android/app/src/main/AndroidManifest.xml
 
+      - name: Ícone do app (logo SafeHome)
+        # Gera os ícones Android a partir de app/resources/ (icon-only, icon-foreground, icon-background).
+        run: npx --yes @capacitor/assets generate --android --iconBackgroundColor '#2F6BFF' --iconBackgroundColorDark '#2F6BFF'
+
       - name: Copiar o app para o Android
         run: npx cap sync android
 
