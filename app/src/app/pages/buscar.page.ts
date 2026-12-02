@@ -42,17 +42,31 @@ const decodificar = (v: DataView) => new TextDecoder().decode(new Uint8Array(v.b
           @case ('inicio') {
             <section class="cabeca">
               <div class="radar parado"><span class="onda"></span><span class="onda d2"></span><span class="onda d3"></span>
-                <div class="centro"><span class="ms">bluetooth_searching</span></div></div>
-              <h1 class="t-hl">Conectar dispositivo</h1>
-              <p class="t-body var">Conecte a maquete ao Wi-Fi de onde você estiver: casa, faculdade ou o roteador do celular.</p>
+                <div class="centro"><span class="ms">wifi_add</span></div></div>
+              <h1 class="t-hl">Conectar ao Wi-Fi</h1>
+              <p class="t-body var">Conecte a maquete à internet de onde você estiver: casa, faculdade ou o roteador do celular. Ela guarda até 5 redes e entra sozinha na que estiver por perto.</p>
             </section>
+
             <section class="sh-card passos">
-              <div class="passo"><span class="num-passo">1</span><p class="t-body">Ligue a maquete. Se ela não achar uma rede conhecida, o <b>LED amarelo pisca</b> sozinho em até 20 s.</p></div>
-              <div class="passo"><span class="num-passo">2</span><p class="t-body">Se o LED não piscar, <b>segure o botão da maquete por 5 s</b>.</p></div>
-              <div class="passo"><span class="num-passo">3</span><p class="t-body">Deixe o Bluetooth do celular ligado e toque em procurar.</p></div>
+              <h2 class="t-title">Pelo Wi-Fi da maquete</h2>
+              <div class="passo"><span class="num-passo">1</span><p class="t-body">Ligue a maquete. Se ela não achar rede conhecida, o <b>LED amarelo pisca</b> em até 20 s. Se não piscar, <b>segure o botão por 5 s</b>.</p></div>
+              <div class="passo"><span class="num-passo">2</span><p class="t-body">No Wi-Fi do celular, entre na rede <b>SafeHome-XXXX</b> (senha <b>safehome123</b>).</p></div>
+              <div class="passo"><span class="num-passo">3</span><p class="t-body">A página da maquete abre sozinha. Se não abrir, toque no botão abaixo. Escolha a rede, digite a senha e salve.</p></div>
+              <div class="passo"><span class="num-passo">4</span><p class="t-body">Volte o celular pra internet normal. Usando o roteador do celular? Ligue ele depois de salvar.</p></div>
+              <button type="button" class="sh-btn" (click)="abrirPortal()"><span class="ms">open_in_new</span>Abrir página da maquete</button>
+            </section>
+
+            <section class="sh-card sm bt">
+              <div class="sh-linha-flex g12">
+                <div class="sh-icone-caixa est-TESTE"><span class="ms">bluetooth</span></div>
+                <div class="sh-coluna-sm cresce">
+                  <span class="t-title">Por Bluetooth</span>
+                  <span class="t-label-sm var">Só se o firmware foi gravado com o Bluetooth ligado.</span>
+                </div>
+              </div>
+              <button type="button" class="sh-btn tonal" (click)="procurar()"><span class="ms">bluetooth_searching</span>Procurar dispositivo</button>
             </section>
             @if (erro(); as m) { <div class="sh-erro"><span class="ms">error</span>{{ m }}</div> }
-            <button type="button" class="sh-btn grande" (click)="procurar()"><span class="ms">bluetooth_searching</span>Procurar dispositivo</button>
           }
 
           <!-- 2. Procurando / encontrados -->
@@ -186,6 +200,8 @@ const decodificar = (v: DataView) => new TextDecoder().decode(new Uint8Array(v.b
       display: flex; align-items: center; justify-content: center; box-shadow: var(--sh-shadow-ring); }
     .centro .ms { font-size: 38px; }
     .passos { gap: 14px; }
+    .bt { gap: 12px; }
+    .g12 { gap: 12px; }
     .passo { display: flex; gap: 12px; align-items: flex-start; }
     .num-passo { flex-shrink: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--sh-secondary-c); color: var(--sh-on-secondary-c);
       display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
@@ -239,6 +255,8 @@ export class BuscarPage implements OnDestroy {
     return rssi > -60 ? 'signal_wifi_4_bar' : rssi > -70 ? 'network_wifi_3_bar' : rssi > -80 ? 'network_wifi_2_bar' : 'network_wifi_1_bar';
   }
   valor(e: Event): string { return (e.target as HTMLInputElement).value; }
+
+  abrirPortal(): void { window.open('http://192.168.4.1', '_system'); }
 
   // ---------- 1. Procurar ----------
   async procurar(): Promise<void> {

@@ -4,7 +4,12 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
-#include <NimBLEDevice.h>   // Biblioteca "NimBLE-Arduino" (h2zero), versão 2.x: Ferramentas > Gerenciar bibliotecas
+// Configuração pelo app via Bluetooth: deixe 0 para compilar rápido, sem biblioteca extra.
+// Com 1, instale a biblioteca "NimBLE-Arduino" (h2zero) 2.x e use Partition Scheme "Huge APP".
+#define USAR_BLUETOOTH 0
+#if USAR_BLUETOOTH
+  #include <NimBLEDevice.h>
+#endif
 
 // =====================================================================================
 //  SafeHome ESP32
@@ -120,8 +125,10 @@ String redesJson = "[]";
 
 // Bluetooth (os callbacks rodam em outra tarefa: só guardam o pedido; o loop() executa)
 bool bleAtivo = false;
+#if USAR_BLUETOOTH
 NimBLECharacteristic* chRedes = nullptr;
 NimBLECharacteristic* chEstado = nullptr;
+#endif
 volatile bool bleCliente = false;
 volatile bool blePediuBusca = false;
 volatile bool bleTemPedido = false;
@@ -383,7 +390,9 @@ void procurarRedes() {
   }
   WiFi.scanDelete();
   redesJson += "]";
+#if USAR_BLUETOOTH
   if (chRedes) chRedes->setValue((const uint8_t*)redesJson.c_str(), redesJson.length());
+#endif
   if (!mostradas) redesHtml = "<p class=sub>Nenhuma rede encontrada. Digite o nome abaixo.</p>";
 }
 
@@ -500,6 +509,7 @@ String jsonCampo(const String& json, const char* chave) {
   return "";
 }
 
+#if USAR_BLUETOOTH
 void bleEstado(const char* etapa, const String& msg) {
   if (!chEstado) return;
   String salvas;
@@ -611,6 +621,13 @@ void cuidarDoBle(unsigned long agora) {
     }
   }
 }
+
+#else
+// Sem Bluetooth: a configuração é só pela rede SafeHome-XXXX (portal no navegador).
+void iniciarBle() {}
+void pararBle() {}
+void cuidarDoBle(unsigned long) {}
+#endif
 
 void redirecionarPortal() {
   web.sendHeader("Location", String("http://") + IP_PORTAL.toString() + "/", true);
