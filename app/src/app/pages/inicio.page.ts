@@ -58,14 +58,14 @@ interface Grafico { linha: string; area: string; ultimo: { x: number; y: number 
               <p class="t-body var">
                 @if (erro(); as m) { {{ m }} }
                 @else if (!dispositivos().length) { Nenhum sensor enviou leituras ainda. Ligue o ESP32 e configure o Wi-Fi dele. }
-                @else { Verifique se o aparelho está ligado na tomada e conectado ao Wi-Fi da casa. }
+                @else { A maquete está sem internet. Em outro lugar? Conecte ela ao Wi-Fi daqui pelo Bluetooth. }
               </p>
             </div>
             <div class="sh-par">
               <button type="button" class="sh-btn" [disabled]="tentando()" (click)="reconectar()">
                 <span class="ms" [class.girando]="tentando()">refresh</span>Tentar reconectar
               </button>
-              <a class="sh-btn contorno" routerLink="/tabs/dispositivo"><span class="ms">settings</span>Configurar</a>
+              <a class="sh-btn contorno" routerLink="/buscar"><span class="ms">bluetooth_searching</span>Conectar ao Wi-Fi</a>
             </div>
           </section>
         }

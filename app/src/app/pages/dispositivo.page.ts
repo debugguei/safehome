@@ -51,7 +51,7 @@ import { TopoComponent } from '../shared/topo.component';
             <button type="button" class="sh-btn" (click)="salvar()">Salvar</button>
           </div>
           <button type="button" class="sh-btn tonal" (click)="router.navigateByUrl('/buscar')">
-            <span class="ms">wifi_find</span>Buscar no Wi-Fi
+            <span class="ms">bluetooth_searching</span>Conectar dispositivo ao Wi-Fi
           </button>
         </section>
 

@@ -4,6 +4,7 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <NimBLEDevice.h>   // Biblioteca "NimBLE-Arduino" (h2zero), versão 2.x: Ferramentas > Gerenciar bibliotecas
 
 // =====================================================================================
 //  SafeHome ESP32
@@ -22,7 +23,7 @@
   #define SH_WIFI_SENHA ""
 #endif
 #ifndef SH_SERVIDOR
-  #define SH_SERVIDOR ""      
+  #define SH_SERVIDOR "https://safehome.discloud.dev"
 #endif
 #ifndef SH_DEVICE_ID
   #define SH_DEVICE_ID "esp32-1"
@@ -73,10 +74,28 @@ const unsigned long SEM_WIFI_REINICIA_MS    = 5UL * 60 * 1000;  // 5 min seguido
 
 const IPAddress IP_PORTAL(192, 168, 4, 1);
 
+// ---- Configuração pelo app (Bluetooth) ----
+// No modo configuração o ESP32 também aparece por Bluetooth como "SafeHome-XXXX".
+// O app mostra "Dispositivo encontrado", lista as redes que o ESP32 enxerga e manda a escolhida.
+#define BLE_SERVICO "5afe0001-8f3a-4c2b-9d6e-2f6bff000000"
+#define BLE_REDES   "5afe0002-8f3a-4c2b-9d6e-2f6bff000000"  // leitura: redes Wi-Fi que o ESP32 enxerga (JSON)
+#define BLE_WIFI    "5afe0003-8f3a-4c2b-9d6e-2f6bff000000"  // escrita: {"s":"rede","p":"senha"} ou {"acao":"procurar"}
+#define BLE_ESTADO  "5afe0004-8f3a-4c2b-9d6e-2f6bff000000"  // leitura/aviso: andamento da conexão (JSON)
+const unsigned long TEMPO_CONECTAR_APP_MS = 20000;  // tempo para entrar na rede escolhida pelo app
+const unsigned long FECHAR_APOS_APP_MS    = 8000;   // depois de conectar pelo app, fecha o modo configuração
+
+// ---- Várias redes salvas: conecta sozinho na que estiver por perto ----
+const int MAX_REDES = 5;
+
 // ===================== Estado =====================
 struct Config {
-  String ssid, senha, servidor, id, token;
+  String ssid, senha, servidor, id, token;   // ssid/senha = rede em uso agora
 } cfg;
+
+struct RedeSalva { String ssid, senha; };
+RedeSalva redes[MAX_REDES];
+int nRedes = 0;
+int proximaRede = 0;   // rodízio quando nenhuma rede salva aparece na busca
 
 Preferences prefs;
 WebServer web(80);
@@ -97,6 +116,20 @@ bool portalAtivo = false;
 unsigned long portalAbertoEm = 0;
 unsigned long reiniciarEm = 0;
 String redesHtml;
+String redesJson = "[]";
+
+// Bluetooth (os callbacks rodam em outra tarefa: só guardam o pedido; o loop() executa)
+bool bleAtivo = false;
+NimBLECharacteristic* chRedes = nullptr;
+NimBLECharacteristic* chEstado = nullptr;
+volatile bool bleCliente = false;
+volatile bool blePediuBusca = false;
+volatile bool bleTemPedido = false;
+String blePedido;
+bool appConectando = false;
+unsigned long appConectandoDesde = 0;
+String appRede, appSenha;
+unsigned long appConectouEm = 0;
 
 bool botaoAnterior = HIGH;
 unsigned long ultimaBorda = 0;
@@ -105,6 +138,47 @@ bool portalPeloBotao = false;
 unsigned long testeLocalAte = 0;
 
 // ===================== Configuração salva (NVS) =====================
+void carregarRedes() {
+  prefs.begin("safehome", true);
+  nRedes = constrain((int)prefs.getInt("redes_n", 0), 0, MAX_REDES);
+  for (int i = 0; i < nRedes; i++) {
+    redes[i].ssid  = prefs.getString(("rs" + String(i)).c_str(), "");
+    redes[i].senha = prefs.getString(("rp" + String(i)).c_str(), "");
+  }
+  prefs.end();
+  int j = 0;  // descarta entradas vazias
+  for (int i = 0; i < nRedes; i++) if (!redes[i].ssid.isEmpty()) redes[j++] = redes[i];
+  nRedes = j;
+}
+
+void salvarRedes() {
+  prefs.begin("safehome", false);
+  prefs.putInt("redes_n", nRedes);
+  for (int i = 0; i < nRedes; i++) {
+    prefs.putString(("rs" + String(i)).c_str(), redes[i].ssid);
+    prefs.putString(("rp" + String(i)).c_str(), redes[i].senha);
+  }
+  prefs.end();
+}
+
+// Coloca a rede no topo da lista (se já existia, atualiza a senha). Guarda até MAX_REDES.
+void adicionarRede(const String& ssid, const String& senha) {
+  if (ssid.isEmpty()) return;
+  RedeSalva nova = { ssid, senha };
+  int j = 1;
+  RedeSalva lista[MAX_REDES];
+  lista[0] = nova;
+  for (int i = 0; i < nRedes && j < MAX_REDES; i++) if (redes[i].ssid != ssid) lista[j++] = redes[i];
+  for (int i = 0; i < j; i++) redes[i] = lista[i];
+  nRedes = j;
+  salvarRedes();
+}
+
+bool redeConhecida(const String& ssid) {
+  for (int i = 0; i < nRedes; i++) if (redes[i].ssid == ssid) return true;
+  return false;
+}
+
 void carregarConfig() {
   prefs.begin("safehome", true);
   cfg.ssid     = prefs.getString("ssid", "");
@@ -115,10 +189,11 @@ void carregarConfig() {
   cfg.token    = prefs.getString("token", "");
   prefs.end();
 
-  if (cfg.ssid.isEmpty() && strlen(WIFI_SSID_PADRAO) > 0) {
-    cfg.ssid = WIFI_SSID_PADRAO;
-    cfg.senha = WIFI_PASS_PADRAO;
-  }
+  carregarRedes();
+  // Compatibilidade: rede salva pela versão antiga (uma só) ou a do segredos.h entram na lista.
+  if (nRedes == 0 && !cfg.ssid.isEmpty()) adicionarRede(cfg.ssid, cfg.senha);
+  if (nRedes == 0 && strlen(WIFI_SSID_PADRAO) > 0) adicionarRede(WIFI_SSID_PADRAO, WIFI_PASS_PADRAO);
+  if (nRedes > 0) { cfg.ssid = redes[0].ssid; cfg.senha = redes[0].senha; }
   if (cfg.servidor.isEmpty() && strlen(SERVER_BASE_PADRAO) > 0) cfg.servidor = SERVER_BASE_PADRAO;
   if (cfg.id.isEmpty()) cfg.id = DEVICE_ID_PADRAO;
   if (!temToken) cfg.token = DEVICE_TOKEN_PADRAO;
@@ -219,8 +294,28 @@ void avisarAutoteste() {
 }
 
 // ===================== Wi-Fi =====================
+// Escolhe, entre as redes salvas, a de sinal mais forte que estiver por perto e conecta.
 void comecarWifi() {
-  if (cfg.ssid.isEmpty()) return;
+  if (nRedes == 0) return;
+  int escolhida = -1;
+  if (nRedes == 1) {
+    escolhida = 0;
+  } else {
+    WiFi.disconnect(false);
+    int n = WiFi.scanNetworks();
+    int melhorSinal = -1000;
+    for (int i = 0; i < n; i++) {
+      String nome = WiFi.SSID(i);
+      for (int k = 0; k < nRedes; k++) {
+        if (redes[k].ssid == nome && WiFi.RSSI(i) > melhorSinal) { melhorSinal = WiFi.RSSI(i); escolhida = k; }
+      }
+    }
+    WiFi.scanDelete();
+    if (escolhida < 0) escolhida = (proximaRede++) % nRedes;  // nenhuma apareceu: vai tentando uma de cada vez
+  }
+  cfg.ssid = redes[escolhida].ssid;
+  cfg.senha = redes[escolhida].senha;
+  Serial.printf("Conectando em \"%s\" (%d rede(s) salva(s))\n", cfg.ssid.c_str(), nRedes);
   if (cfg.senha.isEmpty()) WiFi.begin(cfg.ssid.c_str());
   else WiFi.begin(cfg.ssid.c_str(), cfg.senha.c_str());
   ultimaTentativaWifi = millis();
@@ -268,6 +363,8 @@ String nomeRedePortal() {
 void procurarRedes() {
   int n = WiFi.scanNetworks();
   redesHtml = "";
+  redesJson = "[";
+  int noJson = 0;
   int mostradas = 0;
   for (int i = 0; i < n && mostradas < 15; i++) {
     String ssid = WiFi.SSID(i);
@@ -280,8 +377,13 @@ void procurarRedes() {
     redesHtml += "<button type=button class=rede data-s=\"" + e + "\" onclick=\"escolher(this)\">" + e +
                  "<span>" + (aberta ? "" : "🔒 ") + barras + "</span></button>";
     mostradas++;
+    String item = String(noJson ? "," : "") + "{\"s\":\"" + jsonEsc(ssid) + "\",\"r\":" + rssi +
+                  ",\"a\":" + (aberta ? 1 : 0) + ",\"k\":" + (redeConhecida(ssid) ? 1 : 0) + "}";
+    if (noJson < 10 && redesJson.length() + item.length() < 490) { redesJson += item; noJson++; }
   }
   WiFi.scanDelete();
+  redesJson += "]";
+  if (chRedes) chRedes->setValue((const uint8_t*)redesJson.c_str(), redesJson.length());
   if (!mostradas) redesHtml = "<p class=sub>Nenhuma rede encontrada. Digite o nome abaixo.</p>";
 }
 
@@ -369,6 +471,7 @@ void tratarSalvar() {
 
   cfg.ssid = ssid; cfg.senha = senha; cfg.servidor = servidor; cfg.id = id; cfg.token = token;
   salvarConfig();
+  adicionarRede(ssid, senha);
   Serial.printf("Configuração salva: rede \"%s\", servidor %s, id %s\n", cfg.ssid.c_str(), cfg.servidor.c_str(), cfg.id.c_str());
 
   enviarPagina("<div class=card><h2>Salvo! ✅</h2><p>O sensor vai reiniciar e entrar na rede <b>" + esc(cfg.ssid) +
@@ -376,6 +479,137 @@ void tratarSalvar() {
                "<p class=sub>Luz verde ou amarela fixa: conectou. Se a rede <b>" + esc(nomeRedePortal()) +
                "</b> aparecer de novo em ~20 s, o nome ou a senha do Wi-Fi estão errados.</p></div>");
   reiniciarEm = millis() + 2500;
+}
+
+// ===================== Configuração pelo app (Bluetooth) =====================
+String jsonCampo(const String& json, const char* chave) {
+  String alvo = String("\"") + chave + "\"";
+  int i = json.indexOf(alvo);
+  if (i < 0) return "";
+  i = json.indexOf(':', i + alvo.length());
+  if (i < 0) return "";
+  i = json.indexOf('"', i);
+  if (i < 0) return "";
+  String v;
+  for (int k = i + 1; k < (int)json.length(); k++) {
+    char c = json[k];
+    if (c == '\\' && k + 1 < (int)json.length()) { v += json[++k]; continue; }
+    if (c == '"') return v;
+    v += c;
+  }
+  return "";
+}
+
+void bleEstado(const char* etapa, const String& msg) {
+  if (!chEstado) return;
+  String salvas;
+  for (int i = 0; i < nRedes; i++) salvas += String(i ? "," : "") + "\"" + jsonEsc(redes[i].ssid) + "\"";
+  bool on = WiFi.status() == WL_CONNECTED;
+  String j = String("{\"e\":\"") + etapa + "\",\"msg\":\"" + jsonEsc(msg) + "\",\"id\":\"" + jsonEsc(cfg.id) +
+             "\",\"rede\":\"" + (on ? jsonEsc(WiFi.SSID()) : "") + "\",\"ip\":\"" + (on ? WiFi.localIP().toString() : "") +
+             "\",\"salvas\":[" + salvas + "]}";
+  chEstado->setValue((const uint8_t*)j.c_str(), j.length());
+  if (bleCliente) chEstado->notify();
+}
+
+class BleServidorCb : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override { bleCliente = true; Serial.println("App conectado por Bluetooth."); }
+  void onDisconnect(NimBLEServer* s, NimBLEConnInfo& info, int motivo) override { bleCliente = false; Serial.println("App desconectou do Bluetooth."); }
+};
+
+class BleWifiCb : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
+    std::string v = c->getValue();
+    String pedido = v.c_str();
+    if (pedido.indexOf("procurar") >= 0) { blePediuBusca = true; return; }
+    blePedido = pedido;
+    bleTemPedido = true;
+  }
+};
+
+void iniciarBle() {
+  if (bleAtivo) return;
+  String nome = nomeRedePortal();
+  WiFi.setSleep(true);  // obrigatório com Wi-Fi e Bluetooth ligados juntos
+  NimBLEDevice::init(nome.c_str());
+  NimBLEServer* srv = NimBLEDevice::createServer();
+  srv->setCallbacks(new BleServidorCb());
+  srv->advertiseOnDisconnect(true);
+  NimBLEService* svc = srv->createService(BLE_SERVICO);
+  chRedes  = svc->createCharacteristic(BLE_REDES, NIMBLE_PROPERTY::READ);
+  NimBLECharacteristic* chWifi = svc->createCharacteristic(BLE_WIFI, NIMBLE_PROPERTY::WRITE);
+  chWifi->setCallbacks(new BleWifiCb());
+  chEstado = svc->createCharacteristic(BLE_ESTADO, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  chRedes->setValue((const uint8_t*)redesJson.c_str(), redesJson.length());
+  svc->start();
+
+  NimBLEAdvertisementData anuncio;
+  anuncio.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+  anuncio.setName(nome.c_str());
+  NimBLEAdvertisementData resposta;
+  resposta.setCompleteServices(NimBLEUUID(BLE_SERVICO));
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->setAdvertisementData(anuncio);
+  adv->setScanResponseData(resposta);
+  adv->enableScanResponse(true);
+  adv->start();
+  bleAtivo = true;
+  bleEstado("aguardando", "Escolha a rede Wi-Fi no app.");
+  Serial.printf("Bluetooth ligado: \"%s\" aparece no app em Conectar dispositivo.\n", nome.c_str());
+}
+
+void pararBle() {
+  if (!bleAtivo) return;
+  NimBLEDevice::deinit(true);
+  chRedes = nullptr; chEstado = nullptr;
+  bleAtivo = false; bleCliente = false;
+  WiFi.setSleep(false);
+  Serial.println("Bluetooth desligado.");
+}
+
+void cuidarDoBle(unsigned long agora) {
+  if (!bleAtivo) return;
+  if (blePediuBusca) {
+    blePediuBusca = false;
+    bleEstado("procurando", "Procurando redes...");
+    procurarRedes();
+    bleEstado("redes", "Lista de redes atualizada.");
+  }
+  if (bleTemPedido) {
+    bleTemPedido = false;
+    String ssid = jsonCampo(blePedido, "s");
+    String senha = jsonCampo(blePedido, "p");
+    ssid.trim();
+    if (ssid.isEmpty() || ssid.length() > 32) { bleEstado("erro", "Nome da rede inválido."); return; }
+    if (senha.length() > 63 || (senha.length() > 0 && senha.length() < 8)) { bleEstado("erro", "A senha do Wi-Fi tem de 8 a 63 caracteres."); return; }
+    appRede = ssid; appSenha = senha;
+    appConectando = true;
+    appConectandoDesde = agora;
+    Serial.printf("App pediu a rede \"%s\". Conectando...\n", ssid.c_str());
+    bleEstado("conectando", "Conectando em " + ssid + "...");
+    WiFi.disconnect(false);
+    delay(50);
+    if (senha.isEmpty()) WiFi.begin(ssid.c_str()); else WiFi.begin(ssid.c_str(), senha.c_str());
+    ultimaTentativaWifi = agora;
+  }
+  if (appConectando) {
+    wl_status_t st = WiFi.status();
+    if (st == WL_CONNECTED && WiFi.SSID() == appRede) {
+      appConectando = false;
+      adicionarRede(appRede, appSenha);
+      cfg.ssid = appRede; cfg.senha = appSenha;
+      salvarConfig();
+      appConectouEm = agora;
+      Serial.printf("Conectado em \"%s\" pelo app. Rede salva.\n", appRede.c_str());
+      bleEstado("conectado", "Conectado em " + appRede + ".");
+    } else if (st == WL_CONNECT_FAILED || agora - appConectandoDesde > TEMPO_CONECTAR_APP_MS) {
+      appConectando = false;
+      String msg = (st == WL_NO_SSID_AVAIL) ? "Rede não encontrada. O ESP32 só enxerga redes 2,4 GHz."
+                                              : "Não conectou. Confira a senha.";
+      Serial.printf("Falhou ao conectar em \"%s\" (%s)\n", appRede.c_str(), msg.c_str());
+      bleEstado("erro", msg);
+    }
+  }
 }
 
 void redirecionarPortal() {
@@ -398,11 +632,16 @@ void abrirPortal(const char* motivo) {
   portalAtivo = true;
   portalAbertoEm = millis();
   ultimaTentativaWifi = millis();
+  appConectouEm = 0;
+  iniciarBle();
   Serial.printf(">> No celular, entre na rede \"%s\" (senha: %s). A página abre sozinha ou acesse http://%s\n",
                 nome.c_str(), PORTAL_SENHA, IP_PORTAL.toString().c_str());
 }
 
 void fecharPortal() {
+  pararBle();
+  appConectando = false;
+  appConectouEm = 0;
   web.stop();
   dns.stop();
   WiFi.softAPdisconnect(true);
@@ -423,11 +662,15 @@ void cuidarDoPortal(unsigned long agora) {
   dns.processNextRequest();
   web.handleClient();
 
-  bool celularNoPortal = WiFi.softAPgetStationNum() > 0;
+  cuidarDoBle(agora);
+  // Conectou pela tela do app: espera o app mostrar o resultado e fecha o modo configuração.
+  if (appConectouEm && agora - appConectouEm >= FECHAR_APOS_APP_MS) { fecharPortal(); return; }
+
+  bool celularNoPortal = WiFi.softAPgetStationNum() > 0 || bleCliente || appConectando;
   // Tenta a rede salva em segundo plano, só quando ninguém está no portal (a busca atrapalha o AP).
-  if (WiFi.status() != WL_CONNECTED && !cfg.ssid.isEmpty() && !celularNoPortal &&
+  if (WiFi.status() != WL_CONNECTED && nRedes > 0 && !celularNoPortal &&
       agora - ultimaTentativaWifi >= RETENTATIVA_PORTAL_MS) {
-    Serial.println("Portal aberto; tentando a rede salva de novo...");
+    Serial.println("Modo configuração aberto; tentando as redes salvas de novo...");
     comecarWifi();
   }
   // A rede voltou (ex.: roteador religou) e ninguém está configurando: fecha o portal.
@@ -455,7 +698,7 @@ void setup() {
   WiFi.setTxPower(WIFI_POWER_19_5dBm);   // potência máxima de transmissão: mais alcance
   inicioConexao = millis();
 
-  if (cfg.ssid.isEmpty() || cfg.servidor.isEmpty()) abrirPortal("primeira configuração");
+  if (nRedes == 0 || cfg.servidor.isEmpty()) abrirPortal("primeira configuração");
   else comecarWifi();
 }
 
